@@ -137,6 +137,9 @@ r::
 Backspace::
     Change playback rate to normal speed, 1x.
 
+< >::
+    Go to previous/next chapter.
+
 n::
     Play next file.
 
