@@ -73,20 +73,22 @@ dnl Define gstreamer interface
 dnl
 AC_DEFUN([AC_GSTREAMER_GTK_REQUIREMENTS],
 [
-    dnl We need GLib with friends
-    PKG_CHECK_MODULES(GSTREAMER_GTK, gtk+-3.0)
-    AC_SUBST(GSTREAMER_GTK_CFLAGS)
-    AC_SUBST(GSTREAMER_GTKLIBS)
-])
-
-dnl
-dnl We need libX11
-dnl
-AC_DEFUN([AC_X11_REQUIREMENTS],
-[
-    AC_CHECK_LIB(X11, XInitThreads)
-    X11_LIBS='-lX11'
-    AC_SUBST(X11_LIBS)
+    PKG_CHECK_MODULES(GSTREAMER_GTK, [gtk4])
+    AC_ARG_ENABLE([gtk4paintablesink-check],
+        AS_HELP_STRING([--disable-gtk4paintablesink-check],
+                       [skip the runtime video plugin check]),
+        [], [enable_gtk4paintablesink_check=yes])
+    AS_IF([test "x$enable_gtk4paintablesink_check" = xyes && test "x$cross_compiling" = xno], [
+        AC_PATH_PROG([GST_INSPECT], [gst-inspect-1.0])
+        AS_IF([test -z "$GST_INSPECT"], [
+            AC_MSG_ERROR([gst-inspect-1.0 is required to check for gtk4paintablesink. Install the GStreamer tools or use --disable-gtk4paintablesink-check.])
+        ])
+        AC_MSG_CHECKING([for gtk4paintablesink])
+        AS_IF(["$GST_INSPECT" gtk4paintablesink >/dev/null 2>&1],
+              [AC_MSG_RESULT([yes])],
+              [AC_MSG_RESULT([no])
+               AC_MSG_ERROR([Video playback requires gtk4paintablesink (gstreamer1.0-gtk4 on Debian/Ubuntu). Include it as a runtime dependency or use --disable-gtk4paintablesink-check to skip this build-time check.])])
+    ])
 ])
 
 dnl
@@ -119,7 +121,6 @@ m4_ifdef([AM_SILENT_RULES], [AM_SILENT_RULES([yes])])
 # Check requirement sets
 AC_GSTREAMER_REQUIREMENTS
 AC_GSTREAMER_GTK_REQUIREMENTS
-AC_X11_REQUIREMENTS
 AC_NCURSES_REQUIREMENTS
 
 MC_PROG_CC_SUPPORTS_OPTION([-Wall], [

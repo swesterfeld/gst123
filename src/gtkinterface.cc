@@ -22,122 +22,88 @@
 #include "options.h"
 #include "msg.h"
 
-#include <gtk/gtk.h>
-#include <X11/Xlib.h>
-#include <gdk/gdkkeysyms.h>
-#include <gdk/gdkx.h>
-#include <stdlib.h>
-#include <string.h>
-
 using std::string;
 using namespace Gst123;
 
-static gboolean
-key_press_event_cb (GtkWidget *widget, GdkEventKey *event, gpointer data)
+bool
+GtkInterface::init (GstElement *playbin, KeyHandler *handler)
 {
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
+  if (!gtk_init_check())
+    return false;
 
-  return gtk_interface->handle_keypress_event (event);
-}
+  GstElement *sink = gst_element_factory_make ("gtk4paintablesink", NULL);
+  GdkPaintable *paintable = nullptr;
+  if (sink)
+    g_object_get (sink, "paintable", &paintable, NULL);
+  if (!paintable)
+    {
+      if (sink)
+        gst_object_unref (sink);
+      g_printerr ("gst123: Cannot use gtk4paintablesink. Install the GStreamer GTK4 plugin "
+                  "for video playback. Continuing with audio only.\n");
+      return false;
+    }
 
-static gboolean
-button_press_event_cb (GtkWidget *widget, GdkEventButton *event, gpointer data)
-{
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
-
-  return gtk_interface->handle_buttonpress_event (event);
-}
-
-static gboolean
-motion_notify_event_cb (GtkWidget *widget, GdkEventMotion *event, gpointer data)
-{
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
-
-  return gtk_interface->handle_motion_notify_event (event);
-}
-
-static gboolean
-timeout_cb (gpointer data)
-{
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
-
-  return gtk_interface->handle_timeout();
-}
-
-static gboolean
-close_cb (GtkWidget *widget,
-          GdkEvent  *event,
-          gpointer   data)
-{
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
-
-  return gtk_interface->handle_close();
-}
-
-static gboolean
-window_state_event_cb (GtkWidget *widget,
-                       GdkEvent  *event,
-                       gpointer   data)
-{
-  GtkInterface *gtk_interface = static_cast<GtkInterface *> (data);
-  GdkEventWindowState *ws_event = reinterpret_cast<GdkEventWindowState *> (event);
-
-  return gtk_interface->handle_window_state_event (ws_event);
-}
-
-GtkInterface::GtkInterface() :
-  window_xid (0),
-  video_width (0),
-  video_height (0),
-  video_fullscreen (false),
-  video_maximized (false),
-  need_resize_window (false)
-{
-}
-
-void
-GtkInterface::init (int *argc, char ***argv, KeyHandler *handler)
-{
   key_handler = handler;
+  window = GTK_WINDOW (gtk_window_new());
+  gtk_window_set_icon_name (window, "multimedia-player");
+  if (Options::the().fullscreen)
+    gtk_window_fullscreen (window);
 
-  gdk_set_allowed_backends ("x11");
-  if (gtk_init_check (argc, argv))
-    {
-      gtk_window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
-      gtk_window_set_icon_name (GTK_WINDOW (gtk_window), "multimedia-player");
-      g_signal_connect (G_OBJECT (gtk_window), "key-press-event", G_CALLBACK (key_press_event_cb), this);
-      g_signal_connect (G_OBJECT (gtk_window), "button-press-event", G_CALLBACK (button_press_event_cb), this);
-      g_signal_connect (G_OBJECT (gtk_window), "motion-notify-event", G_CALLBACK (motion_notify_event_cb), this);
-      g_signal_connect (G_OBJECT (gtk_window), "delete-event", G_CALLBACK (close_cb), this);
-      g_signal_connect (G_OBJECT (gtk_window), "window-state-event", G_CALLBACK (window_state_event_cb), this);
-      g_object_set (G_OBJECT (gtk_window), "events", GDK_POINTER_MOTION_MASK, NULL);
+  GtkWidget *picture = gtk_picture_new_for_paintable (paintable);
+  gtk_window_set_child (window, picture);
+  g_object_set (playbin, "video-sink", sink, NULL);
 
-      gtk_widget_realize (gtk_window);
+  // The paintable reports display dimensions on the GTK main thread.
+  g_signal_connect (paintable, "invalidate-size", G_CALLBACK (+[] (GdkPaintable *, GtkInterface *self) {
+    self->need_resize_window = true;
+    self->resize_window_if_needed();
+  }), this);
+  g_object_unref (paintable);
 
-      window_xid = GDK_WINDOW_XID (gtk_widget_get_window (gtk_window));
+  auto state_changed = +[] (GtkWindow *, GParamSpec *, GtkInterface *self) {
+    self->resize_window_if_needed();
+  };
+  g_signal_connect (window, "notify::fullscreened", G_CALLBACK (state_changed), this);
+  g_signal_connect (window, "notify::maximized", G_CALLBACK (state_changed), this);
+  g_signal_connect (window, "close-request", G_CALLBACK (+[] (GtkWindow *, GtkInterface *self) -> gboolean {
+    self->key_handler->process_input ('q');
+    return TRUE;
+  }), this);
 
-      video_fullscreen = Options::the().fullscreen;    // initially fullscreen?
+  GtkEventController *keys = gtk_event_controller_key_new();
+  g_signal_connect (keys, "key-pressed", G_CALLBACK (+[] (GtkEventControllerKey *, guint keyval, guint,
+                                                         GdkModifierType, GtkInterface *self) -> gboolean {
+    return self->handle_keypress (keyval);
+  }), this);
+  gtk_widget_add_controller (GTK_WIDGET (window), keys);
 
-      // make background black
-      GtkCssProvider *provider = gtk_css_provider_new();
-      gtk_css_provider_load_from_data (provider, "window {background-color: black;}\n", -1, NULL);
+  GtkGesture *click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click), GDK_BUTTON_PRIMARY);
+  g_signal_connect (click, "pressed", G_CALLBACK (+[] (GtkGestureClick *gesture, int, double, double, GtkInterface *self) {
+    auto state = gtk_event_controller_get_current_event_state (GTK_EVENT_CONTROLLER (gesture));
+    if (!(state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK)))
+      self->key_handler->process_input (' ');
+  }), this);
+  gtk_widget_add_controller (picture, GTK_EVENT_CONTROLLER (click));
 
-      GtkStyleContext* style_context = gtk_widget_get_style_context (gtk_window);
-      gtk_style_context_add_provider (style_context, GTK_STYLE_PROVIDER (provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-      g_object_unref (provider);
+  GtkEventController *motion = gtk_event_controller_motion_new();
+  g_signal_connect (motion, "motion", G_CALLBACK (+[] (GtkEventControllerMotion *, double, double, GtkInterface *self) {
+    self->reset_cursor();
+  }), this);
+  gtk_widget_add_controller (picture, motion);
 
-      visible_cursor = NULL;
-      GdkDisplay *display = gdk_display_get_default();
-      invisible_cursor = gdk_cursor_new_for_display (display, GDK_BLANK_CURSOR);
-
-      cursor_timeout = 3;
-      g_timeout_add (500, (GSourceFunc) timeout_cb, this);
-    }
-  else
-    {
-      gtk_window = NULL;
-    }
-  gtk_window_visible = false;
+  GtkCssProvider *provider = gtk_css_provider_new();
+  const char *css = "picture.gst123-video { background-color: black; }";
+#if GTK_CHECK_VERSION(4, 12, 0)
+  gtk_css_provider_load_from_string (provider, css);
+#else
+  gtk_css_provider_load_from_data (provider, css, -1);
+#endif
+  gtk_widget_add_css_class (picture, "gst123-video");
+  gtk_style_context_add_provider_for_display (gtk_widget_get_display (picture),
+                                             GTK_STYLE_PROVIDER (provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref (provider);
 
   /* initialize map from Gdk keysyms to KeyHandler codes */
   key_map[GDK_KEY_Page_Up]     = KEY_HANDLER_PAGE_UP;
@@ -149,292 +115,148 @@ GtkInterface::init (int *argc, char ***argv, KeyHandler *handler)
   key_map[GDK_KEY_BackSpace]   = KEY_HANDLER_BACKSPACE;
   key_map[GDK_KEY_KP_Add]      = '+';
   key_map[GDK_KEY_KP_Subtract] = '-';
-}
-
-bool
-GtkInterface::is_fullscreen()
-{
-  g_return_val_if_fail (gtk_window != NULL && gtk_window_visible, false);
-
-  GdkWindowState state = gdk_window_get_state (gtk_widget_get_window (gtk_window));
-  return (state & GDK_WINDOW_STATE_FULLSCREEN);
-}
-
-bool
-GtkInterface::is_maximized()
-{
-  g_return_val_if_fail (gtk_window != NULL && gtk_window_visible, false);
-
-  GdkWindowState state = gdk_window_get_state (gtk_widget_get_window (gtk_window));
-  return (state & GDK_WINDOW_STATE_MAXIMIZED);
+  return true;
 }
 
 void
 GtkInterface::toggle_fullscreen()
 {
-  if (gtk_window != NULL && gtk_window_visible)
+  if (window && gtk_widget_get_visible (GTK_WIDGET (window)))
     {
-      if (is_fullscreen())
-        gtk_window_unfullscreen (GTK_WINDOW (gtk_window));
+      if (gtk_window_is_fullscreen (window))
+        gtk_window_unfullscreen (window);
       else
-        gtk_window_fullscreen (GTK_WINDOW (gtk_window));
+        gtk_window_fullscreen (window);
     }
-}
-
-bool
-GtkInterface::init_ok()
-{
-  return gtk_window != NULL;
-}
-
-// unlike other methods, this method may be called from any thread without lock
-gulong
-GtkInterface::window_xid_nolock() const
-{
-  return window_xid;
 }
 
 void
 GtkInterface::show()
 {
-  if (gtk_window != NULL && !gtk_window_visible)
-    {
-      // resize avoids showing big windows (avoids vertical or horizontal maximization)
-      gtk_window_resize (GTK_WINDOW (gtk_window), 100, 100);
-
-      gtk_widget_show_all (gtk_window);
-
-      // restore fullscreen & maximized state
-      if (video_fullscreen)
-        gtk_window_fullscreen (GTK_WINDOW (gtk_window));
-
-      if (video_maximized)
-        gtk_window_maximize (GTK_WINDOW (gtk_window));
-
-      // get cursor, so we can restore it after hiding it
-      if (!visible_cursor)
-        visible_cursor = gdk_window_get_cursor (gtk_widget_get_window (gtk_window));
-
-      // sync, to make the window really visible before we return
-      gdk_display_sync (gdk_display_get_default());
-
-      gtk_window_present (GTK_WINDOW (gtk_window));
-      screen_saver (SUSPEND);
-
-      gtk_window_visible = true;
-    }
+  // Wait for the first frame so we can present at the video size.
+  video_active = true;
+  need_resize_window = true;
+  resize_window_if_needed();
 }
 
 void
 GtkInterface::hide()
 {
-  if (gtk_window != NULL && gtk_window_visible)
+  video_active = false;
+  if (gtk_widget_get_visible (GTK_WIDGET (window)))
     {
-      video_fullscreen = is_fullscreen();
-      if (video_fullscreen)
-        gtk_window_unfullscreen (GTK_WINDOW (gtk_window));
-
-      video_maximized  = is_maximized();
-      if (video_maximized)
-        gtk_window_unmaximize (GTK_WINDOW (gtk_window));
-
-      gtk_widget_hide (gtk_window);
-
-      screen_saver (RESUME);
-      gtk_window_visible = false;
+      g_clear_handle_id (&cursor_timer, g_source_remove);
+      gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
+      idle_inhibitor.uninhibit();
     }
 }
 
 void
 GtkInterface::end()
 {
-  if (gtk_window != NULL)
+  if (window)
     {
-      screen_saver (RESUME);
-    }
-}
-
-
-void
-GtkInterface::resize (int width, int height)
-{
-  if (gtk_window != NULL)
-    {
-      video_width = width;
-      video_height = height;
-
-      need_resize_window = true;
-
-      // there are some cases where resizing the window will not work right away (fullscreen)
-      // then need_resize_window remains true and the resize will be done once the window
-      // state changes
-      resize_window_if_needed();
+      hide();
+      gtk_window_destroy (window);
+      window = nullptr;
     }
 }
 
 void
 GtkInterface::resize_window_if_needed()
 {
-  if (gtk_window != NULL && gtk_window_visible && need_resize_window)
+  if (!video_active || !need_resize_window)
+    return;
+
+  GtkPicture *picture = GTK_PICTURE (gtk_window_get_child (window));
+  GdkPaintable *paintable = gtk_picture_get_paintable (picture);
+  int width = gdk_paintable_get_intrinsic_width (paintable);
+  int height = gdk_paintable_get_intrinsic_height (paintable);
+  if (width > 0 && height > 0)
     {
-      // when window is fullscreen or maximized, we cannot resize it to the
-      // video size
-
-      // in these cases we keep the need_resize_window flag true and resizing
-      // will be done later on, when exiting fullscreen and/or maximization
-      if (is_fullscreen() || is_maximized())
-        return;
-
-      gtk_window_resize (GTK_WINDOW (gtk_window), video_width, video_height);
-      need_resize_window = false;
+      if (!gtk_window_is_fullscreen (window) && !gtk_window_is_maximized (window))
+        {
+          gtk_window_set_default_size (window, width, height);
+          need_resize_window = false;
+        }
+      if (!gtk_widget_get_visible (GTK_WIDGET (window)))
+        {
+          gtk_window_present (window);
+          reset_cursor();
+          idle_inhibitor.inhibit();
+        }
     }
 }
 
 void
 GtkInterface::normal_size()
 {
-  if (gtk_window != NULL && gtk_window_visible)
+  if (window && gtk_widget_get_visible (GTK_WIDGET (window)))
     {
-      gtk_window_unfullscreen (GTK_WINDOW (gtk_window));
-      gtk_window_unmaximize (GTK_WINDOW (gtk_window));
+      GtkWidget *picture = gtk_window_get_child (window);
+      GdkPaintable *paintable = gtk_picture_get_paintable (GTK_PICTURE (picture));
+      int width = gdk_paintable_get_intrinsic_width (paintable);
+      int height = gdk_paintable_get_intrinsic_height (paintable);
 
-      gtk_window_resize (GTK_WINDOW (gtk_window), video_width, video_height);
+      // GDK can ignore the same size request after a manual resize.
+      // Reset the surface only when restoring a resized, windowed video.
+      if (!gtk_window_is_fullscreen (window) && !gtk_window_is_maximized (window) &&
+          width > 0 && height > 0 &&
+          (gtk_widget_get_width (picture) != width || gtk_widget_get_height (picture) != height))
+        {
+          gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
+          gtk_widget_unrealize (GTK_WIDGET (window));
+        }
+      gtk_window_unfullscreen (window);
+      gtk_window_unmaximize (window);
+      need_resize_window = true;
+      resize_window_if_needed();
     }
 }
 
 void
 GtkInterface::set_opacity (double alpha_change)
 {
-  if (gtk_window != NULL && gtk_window_visible)
+  if (window && gtk_widget_get_visible (GTK_WIDGET (window)))
     {
-      double alpha;
-
-      alpha = gtk_widget_get_opacity (GTK_WIDGET (gtk_window));
+      double alpha = gtk_widget_get_opacity (GTK_WIDGET (window));
       alpha = CLAMP (alpha + alpha_change, 0.0, 1.0);
       Msg::update_status ("Opacity: %3.1f%%", alpha * 100);
-      gtk_widget_set_opacity (GTK_WIDGET (gtk_window), alpha);
+      gtk_widget_set_opacity (GTK_WIDGET (window), alpha);
     }
 }
 
 bool
-GtkInterface::handle_keypress_event (GdkEventKey *event)
+GtkInterface::handle_keypress (guint keyval)
 {
   int ch = 0;
+  if (keyval > 0 && keyval <= 127)
+    ch = keyval;
+  else if (key_map.count (keyval))
+    ch = key_map.at (keyval);
 
-  if (event->keyval > 0 && event->keyval <= 127)
-    ch = event->keyval;
-  else
-    ch = key_map[event->keyval];
-
-  if (ch != 0)
-    {
-      key_handler->process_input (ch);
-      return true;
-    }
-  return false;
-}
-
-bool
-GtkInterface::handle_buttonpress_event (GdkEventButton *event)
-{
-  if (event->button == 1 && event->state == 0)
-    {
-      key_handler->process_input (' ');
-      return true;
-    }
-  return false;
+  if (ch)
+    key_handler->process_input (ch);
+  return ch != 0;
 }
 
 void
 GtkInterface::set_title (const string& title)
 {
-  if (gtk_window != NULL)
-    gtk_window_set_title (GTK_WINDOW (gtk_window), title.c_str());
-}
-
-bool
-GtkInterface::handle_timeout()
-{
-  if (gtk_window != NULL && gtk_window_visible)
-    {
-      if (cursor_timeout == 0)
-        {
-          gdk_window_set_cursor (gtk_widget_get_window (gtk_window), invisible_cursor);
-          cursor_timeout = -1;
-        }
-      else if (cursor_timeout > 0)
-        {
-          cursor_timeout--;
-        }
-    }
-  return true;
-}
-
-bool
-GtkInterface::handle_motion_notify_event (GdkEventMotion *event)
-{
-  if (gtk_window != NULL && gtk_window_visible)
-    {
-      gdk_window_set_cursor (gtk_widget_get_window (gtk_window), visible_cursor);
-      cursor_timeout = 3;
-    }
-  return true;
-}
-
-bool
-GtkInterface::handle_window_state_event (GdkEventWindowState *event)
-{
-  if (gtk_window != NULL)
-    {
-      bool maximized_changed = (event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED);
-      bool maximized = (event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED);
-
-      if (maximized_changed && !maximized)  // window unmaximized
-        resize_window_if_needed();
-
-      //----------------------------------------------------------------------------
-
-      bool fullscreen_changed = (event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN);
-      bool fullscreen = (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN);
-
-      if (fullscreen_changed && !fullscreen)  // window unfullscreened
-        resize_window_if_needed();
-    }
-  return true;
-}
-
-bool
-GtkInterface::handle_close()
-{
-  g_return_val_if_fail (gtk_window != NULL, true);
-
-  // quit on close
-  key_handler->process_input ('q');
-
-  return true;
+  if (window)
+    gtk_window_set_title (window, title.c_str());
 }
 
 void
-GtkInterface::screen_saver (ScreenSaverSetting setting)
+GtkInterface::reset_cursor()
 {
-  GdkWindow *window = gtk_widget_get_window (gtk_window);
-  if (gtk_window != NULL && window)
-    {
-      /* use different methods to disable screensaver (communicate directly via
-       * dbus and use xdg-screensaver), hopefully at least one works
-       */
-      if (setting == SUSPEND)
-        idle_inhibitor.inhibit(); // fail silently if something goes wrong here
-      if (setting == RESUME)
-        idle_inhibitor.uninhibit();
-
-      guint64 wid = GDK_WINDOW_XID (window);
-
-      const char *setting_str = (setting == SUSPEND) ? "suspend" : "resume";
-
-      char *cmd = g_strdup_printf ("xdg-screensaver %s %" G_GUINT64_FORMAT " >/dev/null 2>&1", setting_str, wid);
-      int rc = system (cmd);   // don't complain if xdg-screensaver is not installed
-      (void) rc;
-      g_free (cmd);
-    }
+  GtkWidget *picture = gtk_window_get_child (window);
+  gtk_widget_set_cursor (picture, nullptr);
+  g_clear_handle_id (&cursor_timer, g_source_remove);
+  cursor_timer = g_timeout_add (2000, [] (gpointer data) -> gboolean {
+    auto self = static_cast<GtkInterface *> (data);
+    gtk_widget_set_cursor_from_name (gtk_window_get_child (self->window), "none");
+    self->cursor_timer = 0;
+    return G_SOURCE_REMOVE;
+  }, this);
 }

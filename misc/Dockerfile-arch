@@ -3,7 +3,7 @@ FROM archlinux
 RUN pacman -Sy --noconfirm archlinux-keyring && pacman-key --init && pacman-key --populate
 RUN pacman -Syu --noconfirm
 RUN pacman -S --noconfirm gcc clang make automake autoconf git \
-                          pkg-config gst-plugins-base-libs gtk3
+                          pkg-config gst-plugins-base-libs gtk4 gst-plugin-gtk4
 
 ADD . /gst123
 WORKDIR /gst123

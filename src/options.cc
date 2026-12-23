@@ -21,12 +21,10 @@
 #include <assert.h>
 #include <gst/gst.h>
 #include <gtk/gtk.h>
-#include <X11/Xlib.h>
 #include <stdlib.h>
 
 #include "config.h"
 #include "options.h"
-#include "gtkinterface.h"
 #include "configfile.h"
 #include "visualization.h"
 
@@ -106,7 +104,6 @@ Options::parse (int argc, char **argv)
   };
   g_option_context_add_main_entries (context, all_options, NULL);
   g_option_context_add_group (context, gst_init_get_option_group());
-  g_option_context_add_group (context, gtk_get_option_group (FALSE));
 
   GError *error = NULL;
   bool option_parse_ret = g_option_context_parse (context, &argc, &argv, &error);
@@ -139,7 +136,7 @@ Options::print_full_version (const gchar *option_name, const gchar *value, gpoin
 {
   printf ("%-10s %s\n", (instance->program_name + ":").c_str(), VERSION);
   printf ("%-10s %d.%d.%d-%d\n", "GStreamer:", GST_VERSION_MAJOR, GST_VERSION_MINOR, GST_VERSION_MICRO, GST_VERSION_NANO);
-  printf ("%-10s %u.%u.%u\n", "GTK+:", gtk_major_version, gtk_minor_version, gtk_micro_version);
+  printf ("%-10s %u.%u.%u\n", "GTK:", gtk_get_major_version(), gtk_get_minor_version(), gtk_get_micro_version());
   printf ("%-10s %u.%u.%u\n", "GLib:", glib_major_version, glib_minor_version, glib_micro_version);
 
   exit (0);
