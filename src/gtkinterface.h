@@ -37,11 +37,20 @@ class GtkInterface
   guint        cursor_timer = 0;
   bool         video_active = false;
   bool         need_resize_window = false;
+  guint        resize_tick = 0;
+  int          resize_width = 0;
+  int          resize_height = 0;
+  int          intermediate_height = 0;
+  int          resize_frames = 0;
+  bool         resize_primed = false;
 
   std::map<int,int> key_map;
   IdleInhibitor idle_inhibitor;
 
   void resize_window_if_needed();
+  void request_window_size (int width, int height);
+  gboolean finish_window_size();
+  void cancel_window_size();
   void reset_cursor();
   bool handle_keypress (guint keyval);
 

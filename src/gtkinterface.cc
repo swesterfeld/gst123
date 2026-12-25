@@ -146,6 +146,7 @@ GtkInterface::hide()
   if (gtk_widget_get_visible (GTK_WIDGET (window)))
     {
       g_clear_handle_id (&cursor_timer, g_source_remove);
+      cancel_window_size();
       gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
       idle_inhibitor.uninhibit();
     }
@@ -176,7 +177,7 @@ GtkInterface::resize_window_if_needed()
     {
       if (!gtk_window_is_fullscreen (window) && !gtk_window_is_maximized (window))
         {
-          gtk_window_set_default_size (window, width, height);
+          request_window_size (width, height);
           need_resize_window = false;
         }
       if (!gtk_widget_get_visible (GTK_WIDGET (window)))
@@ -189,26 +190,83 @@ GtkInterface::resize_window_if_needed()
 }
 
 void
+GtkInterface::request_window_size (int width, int height)
+{
+  GtkWidget *picture = gtk_window_get_child (window);
+  if (!gtk_widget_get_mapped (GTK_WIDGET (window)))
+    {
+      gtk_window_set_default_size (window, width, height);
+      return;
+    }
+  if (!resize_tick && gtk_widget_get_width (picture) == width && gtk_widget_get_height (picture) == height)
+    return;
+
+  // A mapped window can ignore the size request: GDK's X11 backend drops a
+  // repeat of the size it last requested, and each configure event from the
+  // window manager replaces the default size with the current size. Request
+  // a slightly different size first, then the video size after the window
+  // has taken the first one.
+  resize_width = width;
+  resize_height = height;
+  resize_frames = 0;
+  resize_primed = false;
+  // Make a distinct request even when the window is one pixel too tall.
+  intermediate_height = gtk_widget_get_height (picture) == height + 1 ? height + 2 : height + 1;
+  gtk_window_set_default_size (window, width, intermediate_height);
+  if (!resize_tick)
+    resize_tick = gtk_widget_add_tick_callback (GTK_WIDGET (window), [] (GtkWidget *, GdkFrameClock *, gpointer data) -> gboolean {
+      return static_cast<GtkInterface *> (data)->finish_window_size();
+    }, this, nullptr);
+}
+
+gboolean
+GtkInterface::finish_window_size()
+{
+  GtkWidget *picture = gtk_window_get_child (window);
+  if (gtk_window_is_fullscreen (window) || gtk_window_is_maximized (window))
+    {
+      resize_tick = 0;
+      need_resize_window = true;
+      return G_SOURCE_REMOVE;
+    }
+  bool primed = gtk_widget_get_width (picture) == resize_width &&
+                gtk_widget_get_height (picture) == intermediate_height;
+
+  // Wait one frame after the window took the first size, so the window
+  // manager's configure event has been processed. Limit the wait to 60 frames.
+  if (!resize_primed && primed)
+    resize_primed = true;
+  else if (resize_primed || ++resize_frames >= 60)
+    {
+      resize_tick = 0;
+      gtk_window_set_default_size (window, resize_width, resize_height);
+      return G_SOURCE_REMOVE;
+    }
+  return G_SOURCE_CONTINUE;
+}
+
+void
+GtkInterface::cancel_window_size()
+{
+  if (resize_tick)
+    {
+      gtk_widget_remove_tick_callback (GTK_WIDGET (window), resize_tick);
+      resize_tick = 0;
+    }
+}
+
+void
 GtkInterface::normal_size()
 {
   if (window && gtk_widget_get_visible (GTK_WIDGET (window)))
     {
-      GtkWidget *picture = gtk_window_get_child (window);
-      GdkPaintable *paintable = gtk_picture_get_paintable (GTK_PICTURE (picture));
-      int width = gdk_paintable_get_intrinsic_width (paintable);
-      int height = gdk_paintable_get_intrinsic_height (paintable);
-
-      // GDK can ignore the same size request after a manual resize.
-      // Reset the surface only when restoring a resized, windowed video.
-      if (!gtk_window_is_fullscreen (window) && !gtk_window_is_maximized (window) &&
-          width > 0 && height > 0 &&
-          (gtk_widget_get_width (picture) != width || gtk_widget_get_height (picture) != height))
-        {
-          gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
-          gtk_widget_unrealize (GTK_WIDGET (window));
-        }
-      gtk_window_unfullscreen (window);
-      gtk_window_unmaximize (window);
+      // Only leave fullscreen/maximized if needed: on Wayland, these requests
+      // make the compositor resend the current size, which overrides ours.
+      // The state change notifications call resize_window_if_needed().
+      if (gtk_window_is_fullscreen (window))
+        gtk_window_unfullscreen (window);
+      if (gtk_window_is_maximized (window))
+        gtk_window_unmaximize (window);
       need_resize_window = true;
       resize_window_if_needed();
     }
