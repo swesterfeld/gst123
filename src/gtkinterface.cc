@@ -242,6 +242,12 @@ GtkInterface::finish_window_size()
       gtk_window_set_default_size (window, resize_width, resize_height);
       return G_SOURCE_REMOVE;
     }
+  else if (resize_frames % 10 == 0)
+    {
+      // A late configure event (e.g. restoring the size after fullscreen)
+      // can replace the first size before the window takes it. Ask again.
+      gtk_window_set_default_size (window, resize_width, intermediate_height);
+    }
   return G_SOURCE_CONTINUE;
 }
 
