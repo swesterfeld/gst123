@@ -1130,6 +1130,9 @@ gint
 main (gint   argc,
       gchar *argv[])
 {
+  // Avoid repeated Vulkan warnings in the terminal unless the user chose a renderer.
+  g_setenv ("GSK_RENDERER", "gl", FALSE);
+
   Player player;
 
   /* Setup options */
