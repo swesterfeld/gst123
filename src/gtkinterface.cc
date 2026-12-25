@@ -189,13 +189,26 @@ GtkInterface::resize_window_if_needed()
     }
 }
 
+// GTK's default window size includes the client-side title bar. Keep
+// resize targets in picture coordinates and use the current allocation
+// to account for decorations, which can change when leaving fullscreen.
+static void
+set_picture_size (GtkWindow *window, int width, int height)
+{
+  GtkWidget *picture = gtk_window_get_child (window);
+  int title_height = gtk_widget_get_height (GTK_WIDGET (window)) - gtk_widget_get_height (picture);
+  gtk_window_set_default_size (window, width, height + title_height);
+}
+
 void
 GtkInterface::request_window_size (int width, int height)
 {
   GtkWidget *picture = gtk_window_get_child (window);
   if (!gtk_widget_get_mapped (GTK_WIDGET (window)))
     {
-      gtk_window_set_default_size (window, width, height);
+      // Before allocation, let GTK add its decorations to the natural
+      // size of the picture.
+      gtk_window_set_default_size (window, -1, -1);
       return;
     }
   if (!resize_tick && gtk_widget_get_width (picture) == width && gtk_widget_get_height (picture) == height)
@@ -212,7 +225,7 @@ GtkInterface::request_window_size (int width, int height)
   resize_primed = false;
   // Make a distinct request even when the window is one pixel too tall.
   intermediate_height = gtk_widget_get_height (picture) == height + 1 ? height + 2 : height + 1;
-  gtk_window_set_default_size (window, width, intermediate_height);
+  set_picture_size (window, width, intermediate_height);
   if (!resize_tick)
     resize_tick = gtk_widget_add_tick_callback (GTK_WIDGET (window), [] (GtkWidget *, GdkFrameClock *, gpointer data) -> gboolean {
       return static_cast<GtkInterface *> (data)->finish_window_size();
@@ -239,14 +252,14 @@ GtkInterface::finish_window_size()
   else if (resize_primed || ++resize_frames >= 60)
     {
       resize_tick = 0;
-      gtk_window_set_default_size (window, resize_width, resize_height);
+      set_picture_size (window, resize_width, resize_height);
       return G_SOURCE_REMOVE;
     }
   else if (resize_frames % 10 == 0)
     {
       // A late configure event (e.g. restoring the size after fullscreen)
       // can replace the first size before the window takes it. Ask again.
-      gtk_window_set_default_size (window, resize_width, intermediate_height);
+      set_picture_size (window, resize_width, intermediate_height);
     }
   return G_SOURCE_CONTINUE;
 }
