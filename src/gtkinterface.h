@@ -33,7 +33,15 @@ class GtkInterface
 {
   GtkWindow   *window = nullptr;
   KeyHandler  *key_handler = nullptr;
+  GtkRevealer *controls = nullptr;
+  GtkWidget   *play_button, *back_button, *forward_button, *mute_button, *fullscreen_button;
+  GtkWidget   *timeline, *time_label;
+  gint64       position = 0, duration = 0;
+  gint64       pending_seek = -1;
+  bool         dragging = false;
+  bool         is_paused = false, is_muted = false;
   guint        cursor_timer = 0;
+  double       pointer_x = -2, pointer_y = -2;
   bool         video_active = false;
   bool         need_resize_window = false;
   guint        resize_tick = 0;
@@ -51,6 +59,9 @@ class GtkInterface
   void request_window_size (int width, int height);
   gboolean finish_window_size();
   void cancel_window_size();
+  void create_controls (GtkOverlay *overlay);
+  gint64 timeline_limit() const;
+  void refresh_controls();
   void reset_cursor();
   bool handle_keypress (guint keyval);
 
@@ -63,6 +74,7 @@ public:
   void toggle_fullscreen();
   void normal_size();
   void set_opacity (double alpha_change);
+  void update_controls (gint64 pos, gint64 length, bool paused, bool muted);
   void set_title (const std::string& title);
 };
 

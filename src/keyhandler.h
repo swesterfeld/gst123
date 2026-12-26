@@ -20,6 +20,8 @@
 #ifndef GST123_KEY_HANDLER_H
 #define GST123_KEY_HANDLER_H
 
+#include <glib.h>
+
 /* key codes for process input ; everything < 256 is plain ascii */
 enum {
   KEY_HANDLER_BACKSPACE = 0177, // ASCII backspace
@@ -34,6 +36,7 @@ enum {
 class KeyHandler
 {
 public:
+  virtual void seek_from_timeline (gint64 position, bool at_end, bool dragging) = 0;
   virtual void process_input (int ch) = 0;
 };
 

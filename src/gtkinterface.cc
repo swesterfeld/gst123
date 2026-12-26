@@ -58,7 +58,10 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
     gtk_window_fullscreen (window);
 
   GtkWidget *picture = gtk_picture_new_for_paintable (paintable);
-  gtk_window_set_child (window, picture);
+  GtkWidget *overlay = gtk_overlay_new();
+  gtk_overlay_set_child (GTK_OVERLAY (overlay), picture);
+  create_controls (GTK_OVERLAY (overlay));
+  gtk_window_set_child (window, overlay);
   g_object_set (playbin, "video-sink", sink, NULL);
 
   // The paintable reports display dimensions on the GTK main thread.
@@ -95,13 +98,53 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
   gtk_widget_add_controller (picture, GTK_EVENT_CONTROLLER (click));
 
   GtkEventController *motion = gtk_event_controller_motion_new();
-  g_signal_connect (motion, "motion", G_CALLBACK (+[] (GtkEventControllerMotion *, double, double, GtkInterface *self) {
+  gtk_event_controller_set_propagation_phase (motion, GTK_PHASE_CAPTURE);
+  g_signal_connect (motion, "motion", G_CALLBACK (+[] (GtkEventControllerMotion *, double x, double y, GtkInterface *self) {
+    // Repeated motion events at a stationary pointer must not restart the idle timer.
+    if (ABS (x - self->pointer_x) < 2 && ABS (y - self->pointer_y) < 2)
+      return;
+    self->pointer_x = x;
+    self->pointer_y = y;
+    if (!gtk_revealer_get_reveal_child (self->controls))
+      self->refresh_controls();
+    gtk_widget_set_can_target (GTK_WIDGET (self->controls), TRUE);
+    gtk_revealer_set_reveal_child (self->controls, TRUE);
     self->reset_cursor();
   }), this);
-  gtk_widget_add_controller (picture, motion);
+  g_signal_connect (motion, "leave", G_CALLBACK (+[] (GtkEventControllerMotion *, GtkInterface *self) {
+    self->pointer_x = self->pointer_y = -2;
+    if (self->video_active && gtk_revealer_get_reveal_child (self->controls))
+      self->reset_cursor();
+  }), this);
+  gtk_widget_add_controller (overlay, motion);
 
   GtkCssProvider *provider = gtk_css_provider_new();
-  const char *css = "picture.gst123-video { background-color: black; }";
+  const char *css = R"CSS(
+    picture.gst123-video { background-color: black; }
+    .gst123-controls {
+      margin: 12px; padding: 6px 8px; border-radius: 24px;
+      background: rgba(15, 18, 24, 0.82); color: white;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+    .gst123-controls button {
+      min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%;
+      background: transparent; color: white; border: none; box-shadow: none;
+    }
+    .gst123-controls button.play { background: white; color: #141820; }
+    .gst123-controls button:hover { background: rgba(255, 255, 255, 0.2); }
+    .gst123-controls button.play:hover { background: #99eee1; }
+    .gst123-controls button:active { background: #60d9c6; color: #141820; }
+    .gst123-controls label { font-size: 13px; font-feature-settings: "tnum"; margin-right: 6px; }
+    .gst123-controls scale trough, .gst123-controls scale highlight {
+      min-height: 4px; background: rgba(255, 255, 255, 0.32); border: none; box-shadow: none;
+    }
+    .gst123-controls scale highlight { margin: 0; background: #ff4040; }
+    .gst123-controls scale slider {
+      min-width: 12px; min-height: 12px; margin: -4px; border-radius: 50%;
+      background: white; border: none; box-shadow: none;
+    }
+  )CSS";
 #if GTK_CHECK_VERSION(4, 12, 0)
   gtk_css_provider_load_from_string (provider, css);
 #else
@@ -125,6 +168,156 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
   return true;
 }
 
+static void
+set_button_icon (GtkWidget *button, const char *icon, const char *label)
+{
+  if (g_strcmp0 (gtk_button_get_icon_name (GTK_BUTTON (button)), icon) != 0)
+    {
+      gtk_button_set_icon_name (GTK_BUTTON (button), icon);
+      gtk_widget_set_tooltip_text (button, label);
+      gtk_accessible_update_property (GTK_ACCESSIBLE (button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    }
+}
+
+void
+GtkInterface::create_controls (GtkOverlay *overlay)
+{
+  controls = GTK_REVEALER (gtk_revealer_new());
+  gtk_revealer_set_transition_type (controls, GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);
+  gtk_revealer_set_transition_duration (controls, 600);
+  gtk_widget_set_valign (GTK_WIDGET (controls), GTK_ALIGN_END);
+  gtk_widget_set_can_target (GTK_WIDGET (controls), FALSE);
+  gtk_overlay_add_overlay (overlay, GTK_WIDGET (controls));
+
+  GtkWidget *bar = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_widget_add_css_class (bar, "gst123-controls");
+  gtk_revealer_set_child (controls, bar);
+
+  auto button = [this, bar] (int key, const char *icon, const char *label) {
+    GtkWidget *widget = gtk_button_new();
+    set_button_icon (widget, icon, label);
+    gtk_widget_set_focusable (widget, FALSE);
+    gtk_widget_set_cursor_from_name (widget, "pointer");
+    g_object_set_data (G_OBJECT (widget), "key", GINT_TO_POINTER (key));
+    g_signal_connect (widget, "clicked", G_CALLBACK (+[] (GtkButton *button, GtkInterface *self) {
+      self->reset_cursor();
+      self->key_handler->process_input (GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "key")));
+    }), this);
+    gtk_box_append (GTK_BOX (bar), widget);
+    return widget;
+  };
+
+  back_button = button (KEY_HANDLER_LEFT, "media-seek-backward-symbolic", "Back 10 seconds");
+  play_button = button (' ', "media-playback-pause-symbolic", "Pause");
+  gtk_widget_add_css_class (play_button, "play");
+  forward_button = button (KEY_HANDLER_RIGHT, "media-seek-forward-symbolic", "Forward 10 seconds");
+
+  timeline = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 0, 1, 0.01);
+  gtk_widget_set_hexpand (timeline, TRUE);
+  gtk_widget_set_focusable (timeline, FALSE);
+  gtk_accessible_update_property (GTK_ACCESSIBLE (timeline), GTK_ACCESSIBLE_PROPERTY_LABEL, "Seek", -1);
+  // Only user input emits change-value. Playback updates must never seek.
+  g_signal_connect (timeline, "change-value", G_CALLBACK (+[] (GtkRange *range, GtkScrollType, double value,
+                                                              GtkInterface *self) -> gboolean {
+    double end = gtk_adjustment_get_upper (gtk_range_get_adjustment (range));
+    self->pending_seek = CLAMP (value, 0.0, end) * GST_SECOND;
+    return FALSE;
+  }), this);
+  gtk_box_append (GTK_BOX (bar), timeline);
+  time_label = gtk_label_new ("");
+  gtk_box_append (GTK_BOX (bar), time_label);
+  mute_button = button ('m', "audio-volume-high-symbolic", "Mute");
+  fullscreen_button = button ('f', "view-fullscreen-symbolic", "Fullscreen");
+}
+
+static string
+format_time (gint64 time)
+{
+  unsigned seconds = MAX (time, 0) / GST_SECOND;
+  char buf[32];
+  if (seconds >= 3600)
+    g_snprintf (buf, sizeof buf, "%u:%02u:%02u", seconds / 3600, seconds / 60 % 60, seconds % 60);
+  else
+    g_snprintf (buf, sizeof buf, "%u:%02u", seconds / 60, seconds % 60);
+  return buf;
+}
+
+void
+GtkInterface::update_controls (gint64 pos, gint64 length, bool paused, bool muted)
+{
+  if (!video_active)
+    return;
+
+  // Position and duration queries can fail while a seek flushes the pipeline.
+  // Hiding the scale even for one frame cancels GTK's active drag.
+  if (length > 0)
+    duration = length;
+  if (pos >= 0)
+    position = pos;
+
+  // Coalesce drag events into one seek per playback tick. If playback
+  // advanced while the thumb was held still, return to it on release.
+  bool active = gtk_widget_get_state_flags (timeline) & GTK_STATE_FLAG_ACTIVE;
+  if (dragging && !active && pending_seek < 0)
+    pending_seek = gtk_range_get_value (GTK_RANGE (timeline)) * GST_SECOND;
+  dragging = active;
+  if (pending_seek >= 0 && duration > 0)
+    {
+      gint64 limit = timeline_limit();
+      position = MIN (pending_seek, limit);
+      pending_seek = -1;
+      key_handler->seek_from_timeline (position, position == limit, dragging);
+    }
+  is_paused = paused;
+  is_muted = muted;
+  if (gtk_revealer_get_reveal_child (controls))
+    refresh_controls();
+}
+
+// Leave half a second at the end, or 10% for very short clips.
+gint64
+GtkInterface::timeline_limit() const
+{
+  return duration - MIN (500 * GST_MSECOND, duration / 10);
+}
+
+void
+GtkInterface::refresh_controls()
+{
+  int width = gtk_widget_get_width (gtk_window_get_child (window));
+  gtk_widget_set_visible (back_button, width >= 360);
+  gtk_widget_set_visible (forward_button, width >= 360);
+  gtk_widget_set_visible (time_label, width >= 480);
+  gtk_widget_set_visible (mute_button, width >= 260);
+  gtk_widget_set_visible (fullscreen_button, width >= 180);
+  gtk_widget_set_visible (timeline, width >= 140 && duration > 0);
+  if (duration > 0 && !dragging)
+    {
+      gtk_range_set_range (GTK_RANGE (timeline), 0, double (duration) / GST_SECOND);
+      gtk_range_set_value (GTK_RANGE (timeline), double (position) / GST_SECOND);
+    }
+  gint64 displayed = position;
+  if (dragging)
+    displayed = MIN (gint64 (gtk_range_get_value (GTK_RANGE (timeline)) * GST_SECOND), timeline_limit());
+  string time = format_time (displayed);
+  if (duration > 0)
+    time += " / " + format_time (duration);
+  gtk_label_set_text (GTK_LABEL (time_label), time.c_str());
+
+  if (is_paused)
+    set_button_icon (play_button, "media-playback-start-symbolic", "Play");
+  else
+    set_button_icon (play_button, "media-playback-pause-symbolic", "Pause");
+  if (is_muted)
+    set_button_icon (mute_button, "audio-volume-muted-symbolic", "Unmute");
+  else
+    set_button_icon (mute_button, "audio-volume-high-symbolic", "Mute");
+  if (gtk_window_is_fullscreen (window))
+    set_button_icon (fullscreen_button, "view-restore-symbolic", "Leave fullscreen");
+  else
+    set_button_icon (fullscreen_button, "view-fullscreen-symbolic", "Fullscreen");
+}
+
 void
 GtkInterface::toggle_fullscreen()
 {
@@ -141,6 +334,9 @@ void
 GtkInterface::show()
 {
   // Wait for the first frame so we can present at the video size.
+  position = duration = 0;
+  pending_seek = -1;
+  dragging = false;
   video_active = true;
   need_resize_window = true;
   resize_window_if_needed();
@@ -153,6 +349,9 @@ GtkInterface::hide()
   if (gtk_widget_get_visible (GTK_WIDGET (window)))
     {
       g_clear_handle_id (&cursor_timer, g_source_remove);
+      pointer_x = pointer_y = -2;
+      gtk_revealer_set_reveal_child (controls, FALSE);
+      gtk_widget_set_can_target (GTK_WIDGET (controls), FALSE);
       cancel_window_size();
       if (inhibit_cookie)
         {
@@ -181,7 +380,8 @@ GtkInterface::resize_window_if_needed()
   if (!video_active || !need_resize_window)
     return;
 
-  GtkPicture *picture = GTK_PICTURE (gtk_window_get_child (window));
+  GtkOverlay *overlay = GTK_OVERLAY (gtk_window_get_child (window));
+  GtkPicture *picture = GTK_PICTURE (gtk_overlay_get_child (overlay));
   GdkPaintable *paintable = gtk_picture_get_paintable (picture);
   int width = gdk_paintable_get_intrinsic_width (paintable);
   int height = gdk_paintable_get_intrinsic_height (paintable);
@@ -341,11 +541,25 @@ GtkInterface::set_title (const string& title)
 void
 GtkInterface::reset_cursor()
 {
-  GtkWidget *picture = gtk_window_get_child (window);
-  gtk_widget_set_cursor (picture, nullptr);
+  gtk_widget_set_cursor (gtk_window_get_child (window), nullptr);
   g_clear_handle_id (&cursor_timer, g_source_remove);
   cursor_timer = g_timeout_add (2000, [] (gpointer data) -> gboolean {
     auto self = static_cast<GtkInterface *> (data);
+    if (gtk_widget_get_state_flags (self->timeline) & GTK_STATE_FLAG_ACTIVE)
+      return G_SOURCE_CONTINUE;
+    // The bar may have appeared under a stationary pointer during the fade.
+    GtkWidget *bar = gtk_revealer_get_child (self->controls);
+    graphene_rect_t bounds;
+    graphene_point_t pointer = { float (self->pointer_x), float (self->pointer_y) };
+    if (gtk_revealer_get_reveal_child (self->controls) &&
+        gtk_widget_compute_bounds (bar, gtk_window_get_child (self->window), &bounds) &&
+        graphene_rect_contains_point (&bounds, &pointer))
+      {
+        self->cursor_timer = 0;
+        return G_SOURCE_REMOVE;
+      }
+    gtk_revealer_set_reveal_child (self->controls, FALSE);
+    gtk_widget_set_can_target (GTK_WIDGET (self->controls), FALSE);
     gtk_widget_set_cursor_from_name (gtk_window_get_child (self->window), "none");
     self->cursor_timer = 0;
     return G_SOURCE_REMOVE;

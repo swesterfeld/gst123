@@ -168,7 +168,8 @@ struct Player : public KeyHandler
   guint         play_position;
   int           cols;
   Tags          tags;
-  GstState      last_state;
+  GstState      last_state = GST_STATE_NULL;
+  bool          resume_after_drag = false;
   string        old_tag_chapter_str;
 
   double        playback_rate;
@@ -362,6 +363,7 @@ struct Player : public KeyHandler
   void
   play_next()
   {
+    resume_after_drag = false;
     reset_tags (RESET_ALL_TAGS);
     chapters.clear();
 
@@ -445,6 +447,28 @@ struct Player : public KeyHandler
       suburi = "";
 
     return suburi;
+  }
+
+  void
+  seek_from_timeline (gint64 position, bool at_end, bool dragging) override
+  {
+    // At the right edge, even a seek just short of EOS would soon advance
+    // the playlist. Resume only if the same drag moves back into the file.
+    if (at_end)
+      {
+        GstState state, pending;
+        gst_element_get_state (playbin, &state, &pending, 0);
+        if ((pending == GST_STATE_VOID_PENDING ? state : pending) == GST_STATE_PLAYING)
+          {
+            resume_after_drag = dragging;
+            gst_element_set_state (playbin, GST_STATE_PAUSED);
+          }
+      }
+    seek (position);
+    if (!at_end && resume_after_drag)
+      gst_element_set_state (playbin, GST_STATE_PLAYING);
+    if (!at_end || !dragging)
+      resume_after_drag = false;
   }
 
   void
@@ -856,9 +880,12 @@ static gboolean
 cb_print_position (gpointer *data)
 {
   Player& player = *(Player *)data;
-  gint64 pos, len;
+  gint64 pos = -1, len = -1;
 
   player.display_tags_and_chapters();
+  gboolean mute;
+  g_object_get (player.playbin, "mute", &mute, NULL);
+  bool pause = player.last_state == GST_STATE_PAUSED;
 
   if (gst_element_query_position (player.playbin, GST_FORMAT_TIME, &pos) &&
       gst_element_query_duration (player.playbin, GST_FORMAT_TIME, &len))
@@ -891,17 +918,12 @@ cb_print_position (gpointer *data)
 
       string status, blanks;
       // Print [MUTED] if sound is muted:
-      gboolean mute;
-      g_object_get (G_OBJECT (player.playbin), "mute", &mute, NULL);
-
       if (mute)
         status += " [MUTED]";
       else
         blanks += "        ";
 
       // Print [PAUSED] if paused:
-      bool pause = (player.last_state == GST_STATE_PAUSED);
-
       if (pause)
         status += " [PAUSED]";
       else
@@ -909,6 +931,7 @@ cb_print_position (gpointer *data)
       Msg::print ("%s%s\r", status.c_str(), blanks.c_str());
       Msg::flush();
     }
+  gtk_interface.update_controls (pos, len, pause, mute);
 
   /* call me again */
   return TRUE;
