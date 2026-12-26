@@ -27,6 +27,7 @@
 #include <string.h>
 #include <assert.h>
 #include <math.h>
+#include <locale.h>
 #include "glib-extra.h"
 #include "config.h"
 #include "gtkinterface.h"
@@ -148,6 +149,30 @@ uri2filename (const string& uri)
     {
       return ""; // fail
     }
+}
+
+static string
+uri_display_name (const string& uri)
+{
+  if (uri.substr (0, 5) == "file:")
+    {
+      string filename = uri2filename (uri);
+      if (!filename.empty())
+        {
+          g_autofree char *name = g_filename_display_name (filename.c_str());
+          return name;
+        }
+    }
+  else
+    {
+      g_autofree char *decoded = g_uri_unescape_string (uri.c_str(), NULL);
+      if (decoded && g_utf8_validate (decoded, -1, NULL))
+        return decoded;
+    }
+
+  // Keep the escaped URI if decoding failed or produced invalid UTF-8.
+  g_autofree char *fallback = g_utf8_make_valid (uri.c_str(), -1);
+  return fallback;
 }
 
 Options options;
@@ -336,30 +361,6 @@ struct Player : public KeyHandler
     return false;
   }
 
-  // decode filename from uri to normal string
-  string
-  url_decode (const string& str)
-  {
-    if (str.substr (0, 5) == "file:")
-      return uri2filename (str);
-
-    string ret;
-
-    for (size_t i = 0; i < str.length(); i++)
-      {
-        if (str[i] != '%')
-          {
-            ret += str[i];
-          }
-        else
-          {
-            ret += strtol (str.substr(i + 1, 2).c_str(), nullptr, 16); /* hex string -> char */
-            i += 2;
-        }
-      }
-    return ret;
-  }
-
   void
   play_next()
   {
@@ -402,9 +403,9 @@ struct Player : public KeyHandler
               }
             else
               {
-                Msg::print ("\nPlaying %s\n", url_decode (uri).c_str());
-
-                gtk_interface.set_title (get_basename (uri));
+                const string display_name = uri_display_name (uri);
+                Msg::print ("\nPlaying %s\n", display_name.c_str());
+                gtk_interface.set_title (get_basename (display_name));
 
                 gst_element_set_state (playbin, GST_STATE_NULL);
                 g_object_set (G_OBJECT (playbin), "uri", uri.c_str(), NULL);
@@ -1155,6 +1156,8 @@ main (gint   argc,
 {
   // Avoid repeated Vulkan warnings in the terminal unless the user chose a renderer.
   g_setenv ("GSK_RENDERER", "gl", FALSE);
+
+  setlocale (LC_CTYPE, "");
 
   Player player;
 
