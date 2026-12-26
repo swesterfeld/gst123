@@ -26,7 +26,23 @@ All video file formats gstreamer can play are also available.
 
 # REQUIREMENTS
 
-You need a C++ compiler, gstreamer-1.0, gtk3.0 and ncurses to build gst123.
+You need a C++ compiler and development files for GStreamer 1.0, GTK 4
+and ncurses to build gst123.
+
+Video playback and visualizations on Wayland and X11 require the GStreamer
+element `gtk4paintablesink`. Install `gstreamer1.0-gtk4` on Debian/Ubuntu
+or `gst-plugin-gtk4` on Arch Linux. To check availability, run
+
+    gst-inspect-1.0 gtk4paintablesink
+
+**Packagers:** Declare the plugin as a runtime dependency. It is loaded
+dynamically, so shared library dependency checks can miss it. Native builds
+check for the element using `gst-inspect-1.0` during configuration. Cross
+builds skip this check. Use `--disable-gtk4paintablesink-check` if the build
+environment lacks the runtime plugin or inspection tool.
+
+Without a display or the plugin, gst123 can still play audio. Use
+`--novideo` to skip GTK initialization entirely.
 
 # INSTALLATION
 

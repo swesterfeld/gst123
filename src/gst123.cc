@@ -19,10 +19,7 @@
  * Boston, MA 02111-1307, USA.
  */
 #include <gst/gst.h>
-#include <gst/video/video.h>
 #include <gst/gsttoc.h>
-#include <gdk/gdkx.h>
-#include <gtk/gtk.h>
 #include <signal.h>
 #include <sys/time.h>
 #include <sys/stat.h>
@@ -32,8 +29,8 @@
 #include <math.h>
 #include "glib-extra.h"
 #include "config.h"
-#include "terminal.h"
 #include "gtkinterface.h"
+#include "terminal.h"
 #include "options.h"
 #include "playlist.h"
 #include "visualization.h"
@@ -107,20 +104,6 @@ get_basename (const string& path)
   g_free (basename_c);
 
   return result;
-}
-
-void
-force_aspect_ratio (GstElement *element)
-{
-  if (g_object_class_find_property (G_OBJECT_GET_CLASS (G_OBJECT (element)), "force-aspect-ratio"))
-    g_object_set (G_OBJECT (element), "force-aspect-ratio", TRUE, NULL);
-}
-
-void
-aspect_iterfunc (const GValue *evalue, gpointer userdata)
-{
-  GstElement *element = GST_ELEMENT (g_value_get_object (evalue));
-  force_aspect_ratio (element);
 }
 
 static bool
@@ -675,49 +658,6 @@ collect_tags (const GstTagList *tag_list,
     }
 }
 
-class IdleResizeWindow
-{
-  int     width, height;
-
-public:
-  IdleResizeWindow (int width, int height) :
-    width (width),
-    height (height)
-  {
-  }
-
-  static gboolean
-  callback (gpointer *data)
-  {
-    IdleResizeWindow *self = (IdleResizeWindow *) data;
-    gtk_interface.resize (self->width, self->height);
-    delete self;
-
-    /* do not call me again */
-    return FALSE;
-  }
-};
-
-static void
-caps_set_cb (GObject *pad, GParamSpec *pspec, Player* player)
-{
-  // this callback doesn't occur in main thread
-
-  if (GstCaps *caps = gst_pad_get_current_caps (GST_PAD (pad)))
-    {
-      GstVideoInfo info;
-
-      gst_video_info_init (&info);
-      if (gst_video_info_from_caps (&info, caps))
-        {
-          // resize window to match video size (must run in main thread, so we use an idle handler)
-          g_idle_add ((GSourceFunc) IdleResizeWindow::callback,
-                      new IdleResizeWindow (info.width, info.height));
-        }
-      gst_caps_unref (caps);
-    }
-}
-
 static void
 collect_element (const GValue *evalue, gpointer list_ptr)
 {
@@ -749,26 +689,6 @@ collect_print_elements (GstElement *parent, const list<GstElement*>& elements)
     return element_name + " (" + child_elements + " )";
   else
     return element_name;
-}
-
-static GstBusSyncReply
-my_sync_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
-{
-  switch (GST_MESSAGE_TYPE (message)) {
-    case GST_MESSAGE_ELEMENT:
-      {
-        if (gst_is_video_overlay_prepare_window_handle_message (message) && gtk_interface.init_ok())
-          {
-            gst_video_overlay_set_window_handle (GST_VIDEO_OVERLAY (GST_MESSAGE_SRC (message)), gtk_interface.window_xid_nolock());
-          }
-      }
-      break;
-    default:
-      /* unhandled message */
-      break;
-  }
-
-  return GST_BUS_PASS;
 }
 
 void
@@ -885,50 +805,6 @@ my_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
 
   if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_STREAM_START)
     {
-      // try to figure out the video size
-      GstElement *videosink = NULL;
-      g_object_get (G_OBJECT (player.playbin), "video-sink", &videosink, NULL);
-      if (videosink && !options.novideo)
-        {
-          if (GST_IS_BIN (videosink))
-            {
-              // Find an sink element that has "force-aspect-ratio" property & set it
-              // to TRUE:
-              GstIterator *iterator = gst_bin_iterate_sinks (GST_BIN (videosink));
-              gst_iterator_foreach (iterator, aspect_iterfunc, NULL);
-            }
-          else
-            {
-              force_aspect_ratio (videosink);
-            }
-
-          if (GstPad* pad = gst_element_get_static_pad (videosink, "sink"))
-            {
-              if (GstCaps *caps = gst_pad_get_current_caps (pad))
-                {
-                  caps_set_cb (G_OBJECT (pad), NULL, &player);
-                  gst_caps_unref (caps);
-                }
-              /* connect videosink / videopad "notify::caps" signal
-               *
-               * if we did this before (while playing another video file), skip
-               * this step in order to avoid handling the same signal more than
-               * once
-               */
-              if (!g_signal_handler_find (pad,
-                       /* mask      */ GSignalMatchType (G_SIGNAL_MATCH_FUNC | G_SIGNAL_MATCH_DATA),
-                       /* signal_id */ 0,
-                       /* detail    */ 0,
-                       /* closure   */ 0,
-                       /* func      */ (void *) caps_set_cb,
-                       /* data      */ &player))
-                {
-                  g_signal_connect (pad, "notify::caps", G_CALLBACK (caps_set_cb), &player);
-                }
-              gst_object_unref (GST_OBJECT (pad));
-            }
-          gst_object_unref (GST_OBJECT (videosink));
-        }
       /* show window if necessary (number of video streams > 0 || visualization) */
       int n_video = 0;
       int flags;
@@ -944,6 +820,8 @@ my_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
           else
             gtk_interface.hide();
         }
+      if (vis_plugin)
+        gst_object_unref (vis_plugin);
     }
 
   /* remove message from the queue */
@@ -1252,20 +1130,16 @@ gint
 main (gint   argc,
       gchar *argv[])
 {
-  Player player;
+  // Avoid repeated Vulkan warnings in the terminal unless the user chose a renderer.
+  g_setenv ("GSK_RENDERER", "gl", FALSE);
 
-  if (XInitThreads() == 0)
-    {
-      fprintf (stderr, "%s: Failed to initialize Xlib support for concurrent threads (XInitThreads() failed).\n", argv[0]);
-      return -1;
-    }
+  Player player;
 
   /* Setup options */
   options.parse (argc, argv);
 
   /* init GStreamer */
   gst_init (&argc, &argv);
-  gtk_interface.init (&argc, &argv, &player);
 
   if (options.print_visualization_list)
     {
@@ -1315,7 +1189,7 @@ main (gint   argc,
       return -1;
     }
   player.playbin = gst_element_factory_make ("playbin", "play");
-  if (options.novideo || !gtk_interface.init_ok())
+  if (options.novideo || !gtk_interface.init (player.playbin, &player))
     {
       GstElement *fakesink = gst_element_factory_make ("fakesink", "novid");
       g_object_set (G_OBJECT (player.playbin), "video-sink", fakesink, NULL);
@@ -1374,7 +1248,6 @@ main (gint   argc,
 
   /* Setup callbacks */
   GstBus *bus = gst_pipeline_get_bus (GST_PIPELINE (player.playbin));
-  gst_bus_set_sync_handler (bus, my_sync_bus_callback, &player, NULL);
   gst_bus_add_watch (bus, my_bus_callback, &player);
   gst_object_unref (bus);
 
@@ -1387,11 +1260,11 @@ main (gint   argc,
   terminal.init (player.loop, &player);
   g_main_loop_run (player.loop);
   terminal.end();
-  gtk_interface.end();
 
   /* also clean up */
   gst_element_set_state (player.playbin, GST_STATE_NULL);
   gst_object_unref (GST_OBJECT (player.playbin));
+  gtk_interface.end();
 
   return 0;
 }
