@@ -46,6 +46,13 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
 
   key_handler = handler;
   window = GTK_WINDOW (gtk_window_new());
+  // Register each player independently and keep using the player's GLib main loop.
+  application = gtk_application_new ("io.github.swesterfeld.gst123", G_APPLICATION_NON_UNIQUE);
+  if (g_application_register (G_APPLICATION (application), nullptr, nullptr))
+    gtk_window_set_application (window, application);
+  else
+    g_clear_object (&application); // Video still works without idle inhibition.
+
   gtk_window_set_icon_name (window, "multimedia-player");
   if (Options::the().fullscreen)
     gtk_window_fullscreen (window);
@@ -147,8 +154,12 @@ GtkInterface::hide()
     {
       g_clear_handle_id (&cursor_timer, g_source_remove);
       cancel_window_size();
+      if (inhibit_cookie)
+        {
+          gtk_application_uninhibit (application, inhibit_cookie);
+          inhibit_cookie = 0;
+        }
       gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
-      idle_inhibitor.uninhibit();
     }
 }
 
@@ -160,6 +171,7 @@ GtkInterface::end()
       hide();
       gtk_window_destroy (window);
       window = nullptr;
+      g_clear_object (&application);
     }
 }
 
@@ -184,7 +196,9 @@ GtkInterface::resize_window_if_needed()
         {
           gtk_window_present (window);
           reset_cursor();
-          idle_inhibitor.inhibit();
+          if (application)
+            inhibit_cookie = gtk_application_inhibit (application, window, GTK_APPLICATION_INHIBIT_IDLE,
+                                                      "Playing a video");
         }
     }
 }

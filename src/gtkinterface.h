@@ -23,7 +23,6 @@
 #include <gtk/gtk.h>
 #include <gst/gst.h>
 #include "keyhandler.h"
-#include "idleinhibitor.h"
 #include <map>
 #include <string>
 
@@ -45,7 +44,8 @@ class GtkInterface
   bool         resize_primed = false;
 
   std::map<int,int> key_map;
-  IdleInhibitor idle_inhibitor;
+  GtkApplication *application = nullptr;
+  guint           inhibit_cookie = 0;
 
   void resize_window_if_needed();
   void request_window_size (int width, int height);
