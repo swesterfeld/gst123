@@ -105,6 +105,9 @@ instead of skipping to the next file, press Ctrl-C within the first second of th
 ; '''s'''
 : Toggle subtitles  (only for videos).
 
+; '''p'''
+: Play the previous file in playback history.
+
 ; '''n'''
 : Play next file.
 

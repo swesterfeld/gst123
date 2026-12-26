@@ -140,6 +140,9 @@ Backspace::
 < >::
     Go to previous/next chapter.
 
+p::
+    Play the previous file in playback history.
+
 n::
     Play next file.
 

@@ -35,6 +35,7 @@ class GtkInterface
   KeyHandler  *key_handler = nullptr;
   GtkRevealer *controls = nullptr;
   GtkWidget   *play_button, *back_button, *forward_button, *mute_button, *fullscreen_button;
+  GtkWidget   *previous_button, *next_button;
   GtkWidget   *timeline, *time_label;
   gint64       position = 0, duration = 0;
   gint64       pending_seek = -1;
@@ -76,6 +77,7 @@ public:
   void set_opacity (double alpha_change);
   void update_controls (gint64 pos, gint64 length, bool paused, bool muted);
   void set_title (const std::string& title);
+  void set_navigation (bool has_previous, bool has_next);
 };
 
 }
