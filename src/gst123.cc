@@ -152,27 +152,37 @@ uri2filename (const string& uri)
 }
 
 static string
-uri_display_name (const string& uri)
+unescape_for_display (const string& text)
+{
+  g_autofree char *decoded = g_uri_unescape_string (text.c_str(), NULL);
+  if (decoded && g_utf8_validate (decoded, -1, NULL))
+    return decoded;
+
+  // Keep the escaped text if decoding failed or produced invalid UTF-8.
+  g_autofree char *fallback = g_utf8_make_valid (text.c_str(), -1);
+  return fallback;
+}
+
+struct DisplayNames
+{
+  string display_name;
+  string title;
+};
+
+static DisplayNames
+uri_display_names (const string& uri)
 {
   if (uri.substr (0, 5) == "file:")
     {
       string filename = uri2filename (uri);
-      if (!filename.empty())
-        {
-          g_autofree char *name = g_filename_display_name (filename.c_str());
-          return name;
-        }
-    }
-  else
-    {
-      g_autofree char *decoded = g_uri_unescape_string (uri.c_str(), NULL);
-      if (decoded && g_utf8_validate (decoded, -1, NULL))
-        return decoded;
+      g_autofree char *name = filename.empty() ? g_utf8_make_valid (uri.c_str(), -1)
+                                              : g_filename_display_name (filename.c_str());
+      return { name, get_basename (name) };
     }
 
-  // Keep the escaped URI if decoding failed or produced invalid UTF-8.
-  g_autofree char *fallback = g_utf8_make_valid (uri.c_str(), -1);
-  return fallback;
+  // Split before unescaping so %2F, %3F and %23 remain part of the filename.
+  string path = uri.substr (0, uri.find_first_of ("?#"));
+  return { unescape_for_display (uri), unescape_for_display (get_basename (path)) };
 }
 
 Options options;
@@ -403,9 +413,9 @@ struct Player : public KeyHandler
               }
             else
               {
-                const string display_name = uri_display_name (uri);
-                Msg::print ("\nPlaying %s\n", display_name.c_str());
-                gtk_interface.set_title (get_basename (display_name));
+                const auto names = uri_display_names (uri);
+                Msg::print ("\nPlaying %s\n", names.display_name.c_str());
+                gtk_interface.set_title (names.title);
 
                 gst_element_set_state (playbin, GST_STATE_NULL);
                 g_object_set (G_OBJECT (playbin), "uri", uri.c_str(), NULL);
