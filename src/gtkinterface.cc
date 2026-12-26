@@ -131,6 +131,7 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
       min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%;
       background: transparent; color: white; border: none; box-shadow: none;
     }
+    .gst123-controls button:disabled { opacity: 0.35; }
     .gst123-controls button.play { background: white; color: #141820; }
     .gst123-controls button:hover { background: rgba(255, 255, 255, 0.2); }
     .gst123-controls button.play:hover { background: #99eee1; }
@@ -207,10 +208,12 @@ GtkInterface::create_controls (GtkOverlay *overlay)
     return widget;
   };
 
+  previous_button = button ('p', "media-skip-backward-symbolic", "Previous file");
   back_button = button (KEY_HANDLER_LEFT, "media-seek-backward-symbolic", "Back 10 seconds");
   play_button = button (' ', "media-playback-pause-symbolic", "Pause");
   gtk_widget_add_css_class (play_button, "play");
   forward_button = button (KEY_HANDLER_RIGHT, "media-seek-forward-symbolic", "Forward 10 seconds");
+  next_button = button ('n', "media-skip-forward-symbolic", "Next file");
 
   timeline = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 0, 1, 0.01);
   gtk_widget_set_hexpand (timeline, TRUE);
@@ -285,6 +288,8 @@ void
 GtkInterface::refresh_controls()
 {
   int width = gtk_widget_get_width (gtk_window_get_child (window));
+  gtk_widget_set_visible (previous_button, width >= 600);
+  gtk_widget_set_visible (next_button, width >= 600);
   gtk_widget_set_visible (back_button, width >= 360);
   gtk_widget_set_visible (forward_button, width >= 360);
   gtk_widget_set_visible (time_label, width >= 480);
@@ -331,12 +336,18 @@ GtkInterface::toggle_fullscreen()
 }
 
 void
-GtkInterface::show()
+GtkInterface::reset_timeline()
 {
-  // Wait for the first frame so we can present at the video size.
   position = duration = 0;
   pending_seek = -1;
   dragging = false;
+}
+
+void
+GtkInterface::show()
+{
+  reset_timeline();
+  // Wait for the first frame so we can present at the video size.
   video_active = true;
   need_resize_window = true;
   resize_window_if_needed();
@@ -536,6 +547,16 @@ GtkInterface::set_title (const string& title)
 {
   if (window)
     gtk_window_set_title (window, title.c_str());
+}
+
+void
+GtkInterface::set_navigation (bool has_previous, bool has_next)
+{
+  if (window)
+    {
+      gtk_widget_set_sensitive (previous_button, has_previous);
+      gtk_widget_set_sensitive (next_button, has_next);
+    }
 }
 
 void

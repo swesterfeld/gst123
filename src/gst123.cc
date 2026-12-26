@@ -38,6 +38,7 @@
 #include "msg.h"
 #include "typefinder.h"
 #include "utils.h"
+#include <algorithm>
 #include <vector>
 #include <string>
 #include <list>
@@ -196,11 +197,12 @@ struct Chapter
 struct Player : public KeyHandler
 {
   vector<string> uris;
+  vector<guint>  history;         // indices of past, current and upcoming tracks
+  size_t         history_pos = 0; // one past the current track
 
   GstElement   *playbin;
   GMainLoop    *loop;
 
-  guint         play_position;
   int           cols;
   Tags          tags;
   GstState      last_state = GST_STATE_NULL;
@@ -346,12 +348,34 @@ struct Player : public KeyHandler
   }
 
   void
+  refill_history()
+  {
+    const size_t start = history.size();
+    for (guint i = 0; i < uris.size(); i++)
+      history.push_back (i);
+
+    // Fisher–Yates shuffle of the new round only.
+    if (options.shuffle)
+      for (guint i = 0; i < uris.size(); i++)
+        {
+          guint j = g_random_int_range (i, uris.size());
+          swap (history[start + i], history[start + j]);
+        }
+  }
+
+  void
   remove_current_uri()
   {
-    assert (play_position > 0);
+    assert (history_pos > 0);
+    const guint track = history[history_pos - 1];
+    uris.erase (uris.begin() + track);
 
-    play_position--;
-    uris.erase (uris.begin() + play_position);
+    // Remove this playlist entry from every round and adjust shifted indices.
+    history_pos -= std::count (history.begin(), history.begin() + history_pos, track);
+    history.erase (std::remove (history.begin(), history.end(), track), history.end());
+    for (auto& index : history)
+      if (index > track)
+        index--;
   }
 
   bool
@@ -372,77 +396,85 @@ struct Player : public KeyHandler
   }
 
   void
+  play_previous()
+  {
+    if (history_pos > 1)
+      {
+        history_pos--;
+        play_current();
+      }
+  }
+
+  void
   play_next()
   {
+    for (;;)
+      {
+        if (history_pos == history.size() && options.repeat)
+          refill_history();
+        if (history_pos == history.size())
+          {
+            if (options.repeat)
+              Msg::print ("No files remaining in playlist.\n");
+            quit();
+            return;
+          }
+
+        const string& uri = uris[history[history_pos++]];
+        if (is_image_file (uri))
+          {
+            overwrite_time_display();
+            Msg::print ("\nSkipping image %s\n", uri.c_str());
+            remove_current_uri();
+            continue;
+          }
+
+        // Retain up to 1000 previous tracks without dropping upcoming ones.
+        if (history_pos > 1001)
+          {
+            history.erase (history.begin());
+            history_pos--;
+          }
+        play_current();
+        return;
+      }
+  }
+
+  void
+  play_current()
+  {
     resume_after_drag = false;
+    gtk_interface.reset_timeline();
     reset_tags (RESET_ALL_TAGS);
     chapters.clear();
 
-    for (;;)
+    const string& uri = uris[history[history_pos - 1]];
+    cols = get_columns();
+    overwrite_time_display();
+
+    const auto names = uri_display_names (uri);
+    Msg::print ("\nPlaying %s\n", names.display_name.c_str());
+    gtk_interface.set_title (names.title);
+    // Update right away, so that a quick second click on "next" can't quit the player.
+    gtk_interface.set_navigation (history_pos > 1, history_pos < history.size() || options.repeat);
+
+    gst_element_set_state (playbin, GST_STATE_NULL);
+    g_object_set (G_OBJECT (playbin), "uri", uri.c_str(), NULL);
+    if (!options.subtitle)
       {
-        if (play_position == uris.size() && options.repeat)
-          {
-            if (uris.empty())
-              {
-                Msg::print ("No files remaining in playlist.\n");
-                quit();
-              }
-            play_position = 0;
-          }
-        if (options.shuffle && play_position == 0)
-          {
-            // Fisher–Yates shuffle
-            for (guint i = 0; i < uris.size(); i++)
-              {
-                guint j = g_random_int_range (i, uris.size());
-                swap (uris[i], uris[j]);
-              }
-          }
-        if (play_position < uris.size())
-          {
-            string uri = uris[play_position++];
-
-            cols = get_columns();
-            overwrite_time_display();
-
-            if (is_image_file (uri))
-              {
-                Msg::print ("\nSkipping image %s\n", uri.c_str());
-
-                remove_current_uri();
-              }
-            else
-              {
-                const auto names = uri_display_names (uri);
-                Msg::print ("\nPlaying %s\n", names.display_name.c_str());
-                gtk_interface.set_title (names.title);
-
-                gst_element_set_state (playbin, GST_STATE_NULL);
-                g_object_set (G_OBJECT (playbin), "uri", uri.c_str(), NULL);
-                if (!options.subtitle)
-                  {
-                    string suburi = guess_subtitle (uri);
-                    if (!suburi.empty())
-                      g_object_set (G_OBJECT (playbin), "suburi", suburi.c_str(), NULL);
-                    else
-                      g_object_set (G_OBJECT (playbin), "suburi", NULL, NULL);
-                  }
-                gst_element_set_state (playbin, GST_STATE_PLAYING);
-
-                if (options.skip > 0)
-                  {
-                    // block until state changed and seek to skip position
-                    gst_element_get_state (playbin, NULL, NULL, GST_CLOCK_TIME_NONE);
-                    seek (options.skip * GST_SECOND);
-                  }
-                return; // -> done
-              }
-          }
+        string suburi = guess_subtitle (uri);
+        if (!suburi.empty())
+          g_object_set (G_OBJECT (playbin), "suburi", suburi.c_str(), NULL);
         else
-          {
-            quit();
-            return; // -> done
-          }
+          g_object_set (G_OBJECT (playbin), "suburi", NULL, NULL);
+      }
+    gst_element_set_state (playbin, GST_STATE_PLAYING);
+
+    if (options.skip > 0)
+      {
+        // block until state changed and seek to skip position
+        gst_element_get_state (playbin, NULL, NULL, GST_CLOCK_TIME_NONE);
+        seek (options.skip * GST_SECOND);
       }
   }
 
@@ -649,7 +681,7 @@ struct Player : public KeyHandler
   void print_keyboard_help();
   void add_uri_or_directory (const string& name);
 
-  Player() : playbin (0), loop(0), play_position (0)
+  Player() : playbin (0), loop(0)
   {
     playback_rate = 1.0;
     playback_rate_step = pow (2, 1.0 / 7); // approximately 10%, but 7 steps will make playback rate double
@@ -1072,6 +1104,10 @@ Player::process_input (int key)
       case 's':
         toggle_subtitle();
         break;
+      case 'P':
+      case 'p':
+        play_previous();
+        break;
       case 'N':
       case 'n':
         play_next();
@@ -1138,6 +1174,7 @@ Player::print_keyboard_help()
   printf ("   { }                  -     playback rate 2x faster/slower\n");
   printf ("   < >                  -     jump to next/previous chapter\n");
   printf ("   Backspace            -     playback rate 1x\n");
+  printf ("   p                    -     play previous file\n");
   printf ("   n                    -     play next file\n");
   printf ("   q                    -     quit gst123\n");
   printf ("   ?                    -     this help\n");
@@ -1224,6 +1261,7 @@ main (gint   argc,
         printf ("%s", options.usage.c_str());
       return -1;
     }
+  player.refill_history();
   player.playbin = gst_element_factory_make ("playbin", "play");
   if (options.novideo || !gtk_interface.init (player.playbin, &player))
     {
