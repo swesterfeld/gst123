@@ -75,6 +75,7 @@ public:
   void toggle_fullscreen();
   void normal_size();
   void set_opacity (double alpha_change);
+  void reset_timeline();
   void update_controls (gint64 pos, gint64 length, bool paused, bool muted);
   void set_title (const std::string& title);
   void set_navigation (bool has_previous, bool has_next);

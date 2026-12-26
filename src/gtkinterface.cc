@@ -336,12 +336,18 @@ GtkInterface::toggle_fullscreen()
 }
 
 void
-GtkInterface::show()
+GtkInterface::reset_timeline()
 {
-  // Wait for the first frame so we can present at the video size.
   position = duration = 0;
   pending_seek = -1;
   dragging = false;
+}
+
+void
+GtkInterface::show()
+{
+  reset_timeline();
+  // Wait for the first frame so we can present at the video size.
   video_active = true;
   need_resize_window = true;
   resize_window_if_needed();

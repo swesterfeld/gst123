@@ -444,6 +444,7 @@ struct Player : public KeyHandler
   play_current()
   {
     resume_after_drag = false;
+    gtk_interface.reset_timeline();
     reset_tags (RESET_ALL_TAGS);
     chapters.clear();
 
