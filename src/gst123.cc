@@ -788,13 +788,9 @@ Player::update_chapters (GstToc *toc)
                   chapter.start_time = start;
 
                   GstTagList *tag_list = gst_toc_entry_get_tags (entry);
-                  if (tag_list)
-                    {
-                      gchar *title;
-                      gst_tag_list_get_string (tag_list, GST_TAG_TITLE, &title);
-                      chapter.title = title;
-                      g_free (title);
-                    }
+                  const gchar *title;
+                  if (tag_list && gst_tag_list_peek_string_index (tag_list, GST_TAG_TITLE, 0, &title))
+                    chapter.title = title;
                   chapters.push_back (chapter);
                 }
             }
