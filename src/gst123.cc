@@ -695,7 +695,7 @@ collect_tags (const GstTagList *tag_list,
 	      gpointer user_data)
 {
   Tags& tags = *(Tags *) user_data;
-  char *value;
+  g_autofree char *value = nullptr;
   if (strcmp (tag, GST_TAG_TITLE) == 0 && gst_tag_list_get_string (tag_list, GST_TAG_TITLE, &value))
     tags.title = value;
   if (strcmp (tag, GST_TAG_ARTIST) == 0 && gst_tag_list_get_string (tag_list, GST_TAG_ARTIST, &value))
