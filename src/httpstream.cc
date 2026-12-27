@@ -66,10 +66,11 @@ HTTPStream::get_header_value (const string& name)
 void
 HTTPStream::setup_http()
 {
+  string host_header = (port == 80) ? host : string_printf ("%s:%d", host.c_str(), port);
   char *buf = g_strdup_printf ("GET %s HTTP/1.0\r\n"
                                "Host: %s\r\n"
                                "User-Agent: gst123\r\n\r\n",
-                               path.c_str(), host.c_str());
+                               path.c_str(), host_header.c_str());
 
   int ret = write (fd, buf, strlen (buf));
   g_free (buf);

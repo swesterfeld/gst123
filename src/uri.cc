@@ -79,12 +79,12 @@ URI::URI (const string &input)
   else
     path = input.substr (walk);
 
-  portsep = input.find (":", start, walk);
+  portsep = input.find (':', start);
 
-  if (portsep != string::npos)
+  if (portsep < walk) // ignore ':' in path
     {
       host = input.substr (start, portsep - start);
-      string port_str = input.substr (portsep, walk - portsep);
+      string port_str = input.substr (portsep + 1, walk - portsep - 1);
       port = atoi (port_str.c_str());
     }
   else
