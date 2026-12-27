@@ -764,10 +764,14 @@ Player::update_chapters (GstToc *toc)
   chapters.clear();
 
   GList *entries = gst_toc_get_entries (toc);
-  while (entries && (gst_toc_entry_get_entry_type ((const GstTocEntry *)(entries->data)) != GST_TOC_ENTRY_TYPE_CHAPTER))
+  while (entries)
     {
-      if (g_list_length (entries) == 1)
-        entries = gst_toc_entry_get_sub_entries ((const GstTocEntry *) (entries->data));
+      const auto *entry = static_cast<const GstTocEntry *> (entries->data);
+      auto type = gst_toc_entry_get_entry_type (entry);
+      // Follow the first edition rather than combining alternate timelines.
+      if (type == GST_TOC_ENTRY_TYPE_CHAPTER || (entries->next && type != GST_TOC_ENTRY_TYPE_EDITION))
+        break;
+      entries = gst_toc_entry_get_sub_entries (entry);
     }
   if (entries)
     {
