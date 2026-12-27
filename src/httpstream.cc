@@ -88,8 +88,6 @@ void
 HTTPStream::http_read_headers()
 {
   string line;
-  char mode[8];
-  char message[256];
 
   if (readline ("\r\n") < 0)
     return;
@@ -97,9 +95,7 @@ HTTPStream::http_read_headers()
   line = get_current_line();
 
   // Our first line: HTTP <responsecode> <description>
-  if (line != "")
-    sscanf (line.c_str(), "%s %d %s", mode, &status, message);
-  else
+  if (sscanf (line.c_str(), "%*s %3d", &status) != 1)
     status = -1;
 
   if (status == 200)
