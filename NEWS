@@ -1,3 +1,7 @@
+Overview of changes in gst123-0.5.1:
+
+* Fix buffer overflow in playlist http parser [Deus Rex research team].
+
 Overview of changes in gst123-0.5.0:
 
 * Support Wayland (rely on Xwayland) [Bill Nottingham] (PR#30).
