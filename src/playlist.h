@@ -33,7 +33,7 @@ namespace Gst123 {
 
 enum
 {
-  PLAYLIST_PARSER_NOTIMPL = -1
+  PLAYLIST_PARSER_NOTIMPL = -100  // must not collide with IO_STREAM_* error codes
 };
 
 struct PlaylistParser
