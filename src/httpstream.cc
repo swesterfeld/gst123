@@ -33,6 +33,14 @@ using std::string;
 
 using namespace Gst123;
 
+// HTTP header names are case-insensitive, so we store them in lower case
+static string
+lower_case (const string& str)
+{
+  g_autofree char *lower = g_ascii_strdown (str.c_str(), -1);
+  return lower;
+}
+
 HTTPStream::HTTPStream (const string& host, int port, const string& path)
           : NetworkStream (host, port)
 {
@@ -53,13 +61,13 @@ HTTPStream::HTTPStream (const string& host, int port, const string& path)
 string
 HTTPStream::get_content_type()
 {
-  return headers["Content-Type"];
+  return get_header_value ("Content-Type");
 }
 
 string
 HTTPStream::get_header_value (const string& name)
 {
-  return headers[name];
+  return headers[lower_case (name)];
 }
 
 // Send the HTTP request
@@ -113,7 +121,7 @@ HTTPStream::http_read_headers()
       name = line.substr (0, sep);
       value = line.substr (sep + 2);
 
-      headers[name] = value;
+      headers[lower_case (name)] = value;
     }
 
   // The content starts after the headers
