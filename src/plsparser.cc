@@ -36,8 +36,6 @@ PLSParser::identify (IOStream *stream)
   // Trust the content type first
   if (stream->get_content_type() == PLSParser::type)
     return true;
-  else if (stream->get_content_type() != "")
-    return false;
 
   if (stream->content_begins_with ("[playlist]"))
     return true;

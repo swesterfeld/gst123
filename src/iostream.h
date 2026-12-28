@@ -73,12 +73,12 @@ public:
 protected:
   int fd;
   int status;
+  bool bof;
   virtual void open_stream() = 0;
 
 private:
   std::string curline;
   std::string strbuf;
-  bool bof;
   bool eof;
 };
 

@@ -115,6 +115,9 @@ HTTPStream::http_read_headers()
 
       headers[name] = value;
     }
+
+  // The content starts after the headers
+  bof = true;
 }
 
 /*
