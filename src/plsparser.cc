@@ -21,7 +21,6 @@
 #include "plsparser.h"
 #include <ctype.h>
 #include <cstring>
-#include <errno.h>
 
 using std::string;
 using std::vector;
@@ -77,13 +76,7 @@ PLSParser::parse (vector<string>& list, IOStream *stream)
     }
   while ((ret = stream->readline()) >= 0);
 
-  if (ret == IO_STREAM_EOF)  // EOF is not an error
-    ret = 0;
-
-  if (ret < 0)
-    ret = errno;
-
-  return ret;
+  return ret == IO_STREAM_EOF ? 0 : stream->get_status();
 }
 
 string

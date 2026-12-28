@@ -145,6 +145,8 @@ HTTPStream::str_error (int error)
     {
       return net_error (error);
     }
+  if (error == IO_STREAM_BINARY)
+    return read_str_error (error);
   if (error < -1)
     {
       std::string str = "HTTP: ";

@@ -31,7 +31,8 @@ namespace Gst123
 enum
 {
   IO_STREAM_EOF = -1,
-  IO_STREAM_ERROR = -2
+  IO_STREAM_ERROR = -2,
+  IO_STREAM_BINARY = -3
 };
 
 /*
