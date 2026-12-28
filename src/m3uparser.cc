@@ -64,6 +64,9 @@ M3UParser::parse (vector<string>& list, IOStream *stream)
 
       while (!curline.empty() && isspace (curline[0]))
         curline.erase (0, 1);
+      // Also strip trailing whitespace, e.g. '\r' from CRLF line endings
+      while (!curline.empty() && isspace ((unsigned char) curline.back()))
+        curline.pop_back();
 
       // Avoid comments
       if (!curline.empty() && curline[0] != '#')
