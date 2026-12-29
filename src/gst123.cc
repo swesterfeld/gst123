@@ -207,6 +207,7 @@ struct Player : public KeyHandler
   Tags          tags;
   GstState      last_state = GST_STATE_NULL;
   bool          resume_after_drag = false;
+  bool          skip_pending = false; // seek to skip position once the file is ready
   string        old_tag_chapter_str;
 
   double        playback_rate;
@@ -469,14 +470,8 @@ struct Player : public KeyHandler
         else
           g_object_set (G_OBJECT (playbin), "suburi", NULL, NULL);
       }
+    skip_pending = options.skip > 0;
     gst_element_set_state (playbin, GST_STATE_PLAYING);
-
-    if (options.skip > 0)
-      {
-        // block until state changed and seek to skip position
-        gst_element_get_state (playbin, NULL, NULL, GST_CLOCK_TIME_NONE);
-        seek (options.skip * GST_SECOND);
-      }
   }
 
   string
@@ -826,6 +821,14 @@ my_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
     case GST_MESSAGE_EOS:
       /* end-of-stream */
       player.play_next();
+      break;
+    case GST_MESSAGE_ASYNC_DONE:
+      /* file is ready: seeking is possible now */
+      if (player.skip_pending)
+        {
+          player.skip_pending = false;
+          player.seek (options.skip * GST_SECOND);
+        }
       break;
     case GST_MESSAGE_TAG:
       {
