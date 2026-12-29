@@ -39,6 +39,7 @@ Playlist::Playlist (const string& uri_str)
   register_parsers();
   URI uri (uri_str);
 
+  remote = uri.is_remote();
   error = uri.open();
 
   if (error)
@@ -82,6 +83,13 @@ Playlist::is_valid()
     return false;
   else
     return true;
+}
+
+/* true if the playlist was loaded over the network */
+bool
+Playlist::is_remote()
+{
+  return remote;
 }
 
 int

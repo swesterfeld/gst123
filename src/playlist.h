@@ -56,9 +56,11 @@ class Playlist : public std::vector<std::string>
   int parse (URI &uri);
   void register_parsers (void);
   int error;
+  bool remote;
 public:
   Playlist (const std::string& uri_str);
   bool is_valid();
+  bool is_remote();
 
   ~Playlist (void)
   {

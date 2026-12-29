@@ -55,6 +55,7 @@ public:
   ~URI();
 
   IOStream *get_io_stream();
+  bool is_remote();
 
   std::string strerror (int error);
   std::string read_strerror (int error);

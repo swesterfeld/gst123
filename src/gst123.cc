@@ -1197,6 +1197,13 @@ Player::add_uri_or_directory (const string& name)
     }
 }
 
+/* everything that is not a valid URI is treated as a local path by Player::add_uri */
+static bool
+is_local (const string& uri)
+{
+  return !gst_uri_is_valid (uri.c_str()) || gst_uri_has_protocol (uri.c_str(), "file");
+}
+
 gint
 main (gint   argc,
       gchar *argv[])
@@ -1239,6 +1246,8 @@ main (gint   argc,
           return -1;
         }
 
+      int n_ignored = 0;
+
       char *playlist_dirname = g_path_get_dirname (pi->c_str());
       for (unsigned int i = 0; i < pls.size(); i++)
         {
@@ -1248,10 +1257,18 @@ main (gint   argc,
               player.add_uri_or_directory (filename);
               g_free (filename);
             }
+          else if (pls.is_remote() && is_local (pls[i]))
+            {
+              // a remote playlist must not access local files
+              n_ignored++;
+            }
           else
             player.add_uri_or_directory (pls[i].c_str());
         }
       g_free (playlist_dirname);
+
+      if (n_ignored)
+        std::cerr << "Ignored " << n_ignored << " local path(s) in playlist " << *pi << std::endl;
     }
   /* make sure we have a URI */
   if (player.uris.empty())
