@@ -33,7 +33,7 @@ M3UParser::identify (IOStream *stream)
 {
   // Trust the content type first
   const string type = stream->get_content_type();
-  if (type == "audio/x-mpegurl" || type == "audio/mpegurl")
+  if (type == "audio/x-mpegurl" || type == "audio/mpegurl" || type == "application/x-mpegurl")
     return true;
   // Some servers send a generic type for playlists, treat it like a missing type
   else if (type != "" && type != "text/plain" && type != "application/octet-stream")
