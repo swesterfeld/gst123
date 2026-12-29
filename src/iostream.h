@@ -63,7 +63,7 @@ public:
   virtual ~IOStream();
 
   int readline (const std::string& separator = "\n");
-  bool content_begins_with (const std::string& magic);
+  bool content_begins_with (const std::string& magic, bool ignore_case = false);
   virtual std::string get_content_type();
   std::string& get_current_line();
 

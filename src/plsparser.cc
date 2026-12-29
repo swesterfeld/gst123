@@ -36,7 +36,8 @@ PLSParser::identify (IOStream *stream)
   if (stream->get_content_type() == PLSParser::type)
     return true;
 
-  if (stream->content_begins_with ("[playlist]"))
+  // Some servers send "[Playlist]"
+  if (stream->content_begins_with ("[playlist]", /* ignore_case */ true))
     return true;
   else
     return false;

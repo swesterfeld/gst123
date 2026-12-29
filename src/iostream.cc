@@ -114,10 +114,13 @@ IOStream::readline (const string& newline)
 
 /* Look for a specific pattern in the first line of content */
 bool
-IOStream::content_begins_with (const string& match)
+IOStream::content_begins_with (const string& match, bool ignore_case)
 {
   if (status || (bof && readline() < 0))
     return false;
+
+  if (ignore_case)
+    return g_ascii_strncasecmp (curline.c_str(), match.c_str(), match.length()) == 0;
 
   return (curline.find (match) == 0);
 }
