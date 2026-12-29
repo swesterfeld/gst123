@@ -17,6 +17,7 @@
  * Free Software Foundation, Inc., 59 Temple Place, Suite 330,
  * Boston, MA 02111-1307, USA.
  */
+#include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <ncurses.h>
@@ -52,10 +53,8 @@ stdin_prepare (GSource    *source,
 static gboolean
 stdin_check (GSource *source)
 {
-  if (stdin_poll_fd.revents & G_IO_IN)
-    return TRUE;
-  else
-    return FALSE;
+  // not only G_IO_IN: a closed pipe is reported as G_IO_HUP
+  return stdin_poll_fd.revents != 0;
 }
 
 gboolean
@@ -63,7 +62,12 @@ Terminal::stdin_dispatch (GSource    *source,
                           GSourceFunc callback,
                           gpointer    user_data)
 {
-  terminal_instance->read_stdin();
+  if (!terminal_instance->read_stdin())
+    {
+      // At end of file, stdin is always readable: stop watching it to avoid a busy loop.
+      g_main_context_remove_poll (g_source_get_context (source), &stdin_poll_fd);
+      return FALSE;
+    }
 
   int key;
   do
@@ -161,7 +165,8 @@ Terminal::end()
   print_term("ke");
 }
 
-void
+/* returns false if there is nothing more to read (end of file or error) */
+bool
 Terminal::read_stdin()
 {
   char buffer[1024];
@@ -171,6 +176,7 @@ Terminal::read_stdin()
       int c = (unsigned char) buffer[bpos];
       chars.push_back (c);
     }
+  return r > 0 || (r < 0 && (errno == EINTR || errno == EAGAIN));
 }
 
 int

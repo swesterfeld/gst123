@@ -41,7 +41,7 @@ class Terminal
   static gboolean stdin_dispatch (GSource *source, GSourceFunc callback, gpointer user_data);
   static void signal_sig_cont (int);
 
-  void read_stdin();
+  bool read_stdin();
   int getchar();
   void init_terminal();
   void bind_key (const char *key, int handler);
