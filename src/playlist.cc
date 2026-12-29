@@ -39,6 +39,7 @@ Playlist::Playlist (const string& uri_str)
   register_parsers();
   URI uri (uri_str);
 
+  remote = uri.is_remote();
   error = uri.open();
 
   if (error)
@@ -53,7 +54,9 @@ Playlist::Playlist (const string& uri_str)
     cerr << "Playlist Error: Parser not implemented for this playlist type" << endl;
   else if (error)
     {
-      string err = current_parser->str_error (error);
+      string err;
+      if (current_parser)
+        err = current_parser->str_error (error);
 
       if (err == "")
         err = uri.read_strerror (error);
@@ -82,6 +85,13 @@ Playlist::is_valid()
     return true;
 }
 
+/* true if the playlist was loaded over the network */
+bool
+Playlist::is_remote()
+{
+  return remote;
+}
+
 int
 Playlist::parse (URI &uri)
 {
@@ -89,7 +99,12 @@ Playlist::parse (URI &uri)
 
   for (size_t i = 0; i < parser_register.size(); i++)
     {
-      if (parser_register[i]->identify (stream))
+      bool identified = parser_register[i]->identify (stream);
+      // A failed read during identification must not fall through to plain M3U.
+      if (stream->get_status())
+        return stream->get_status();
+
+      if (identified)
         {
           current_parser = parser_register[i];
           return parser_register[i]->parse (*this, stream);

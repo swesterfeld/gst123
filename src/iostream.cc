@@ -66,13 +66,13 @@ IOStream::readline (const string& newline)
 {
   char buf [4096];
   int len = -1;
-  size_t pos = string::npos;
+  size_t pos = strbuf.find (newline);
 
   if (!eof)
     {
-      do
+      while (pos == string::npos)
         {
-          len = read (fd, buf, sizeof (buf) - 1);
+          len = read (fd, buf, sizeof (buf));
 
           if (len == 0)
             break;
@@ -82,19 +82,19 @@ IOStream::readline (const string& newline)
               cerr << "Read error on fd " << fd
                    << ": " << strerror (errno) << endl;
               status = errno;
-              return -status;
+              return IO_STREAM_ERROR;
             }
 
-          buf[len] = '\0';
+          // Playlists are text. Reject binary input before looking for a newline.
+          if (memchr (buf, '\0', len))
+            return (status = IO_STREAM_BINARY);
 
-          strbuf += buf;
+          strbuf.append (buf, len);
+          pos = strbuf.find (newline);
         }
-      while ((pos = strbuf.find (newline)) == string::npos);
     }
   else if (strbuf == "")
     return (status = IO_STREAM_EOF);
-
-  pos = strbuf.find (newline);
 
   if (pos == string::npos)
     {
@@ -114,10 +114,13 @@ IOStream::readline (const string& newline)
 
 /* Look for a specific pattern in the first line of content */
 bool
-IOStream::content_begins_with (const string& match)
+IOStream::content_begins_with (const string& match, bool ignore_case)
 {
-  if (bof)
-    readline();
+  if (status || (bof && readline() < 0))
+    return false;
+
+  if (ignore_case)
+    return g_ascii_strncasecmp (curline.c_str(), match.c_str(), match.length()) == 0;
 
   return (curline.find (match) == 0);
 }
@@ -156,6 +159,8 @@ IOStream::read_str_error(int error)
 
   if (error == IO_STREAM_EOF)
     return "Read Error: End of File";
+  if (error == IO_STREAM_BINARY)
+    return "Playlist contains binary data";
 
-  return string ("Read error: ") + strerror (-error);
+  return string ("Read error: ") + strerror (error < 0 ? -error : error);
 }

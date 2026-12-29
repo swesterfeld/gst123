@@ -31,7 +31,8 @@ namespace Gst123
 enum
 {
   IO_STREAM_EOF = -1,
-  IO_STREAM_ERROR = -2
+  IO_STREAM_ERROR = -2,
+  IO_STREAM_BINARY = -3
 };
 
 /*
@@ -62,7 +63,7 @@ public:
   virtual ~IOStream();
 
   int readline (const std::string& separator = "\n");
-  bool content_begins_with (const std::string& magic);
+  bool content_begins_with (const std::string& magic, bool ignore_case = false);
   virtual std::string get_content_type();
   std::string& get_current_line();
 
@@ -73,12 +74,12 @@ public:
 protected:
   int fd;
   int status;
+  bool bof;
   virtual void open_stream() = 0;
 
 private:
   std::string curline;
   std::string strbuf;
-  bool bof;
   bool eof;
 };
 

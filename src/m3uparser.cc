@@ -21,7 +21,6 @@
 #include "m3uparser.h"
 #include <ctype.h>
 #include <cstring>
-#include <errno.h>
 
 using std::string;
 using std::vector;
@@ -33,9 +32,11 @@ bool
 M3UParser::identify (IOStream *stream)
 {
   // Trust the content type first
-  if (stream->get_content_type() == "audio/x-mpegurl" || stream->get_content_type() == "audio/mpegurl")
+  const string type = stream->get_content_type();
+  if (type == "audio/x-mpegurl" || type == "audio/mpegurl" || type == "application/x-mpegurl")
     return true;
-  else if (stream->get_content_type() != "")
+  // Some servers send a generic type for playlists, treat it like a missing type
+  else if (type != "" && type != "text/plain" && type != "application/octet-stream")
     return false;
 
   if (stream->content_begins_with ("#EXTM3U"))
@@ -74,13 +75,7 @@ M3UParser::parse (vector<string>& list, IOStream *stream)
     }
   while ((ret = stream->readline()) >= 0);
 
-  if (ret == IO_STREAM_EOF)  // EOF is not an error
-    ret = 0;
-
-  if (ret < 0)
-    ret = errno;
-
-  return ret;
+  return ret == IO_STREAM_EOF ? 0 : stream->get_status();
 }
 
 string

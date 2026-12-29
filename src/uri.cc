@@ -161,6 +161,12 @@ URI::get_io_stream()
   return stream;
 }
 
+bool
+URI::is_remote()
+{
+  return protocol == "http";
+}
+
 string
 URI::strerror (int error)
 {
