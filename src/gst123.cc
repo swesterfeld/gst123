@@ -558,7 +558,8 @@ struct Player : public KeyHandler
   relative_seek (double displacement)
   {
     gint64 cur_pos;
-    gst_element_query_position (playbin, GST_FORMAT_TIME, &cur_pos);
+    if (!gst_element_query_position (playbin, GST_FORMAT_TIME, &cur_pos))
+      return; // position not known, i.e. playback has not started yet
 
     double new_pos_sec = cur_pos * (1.0 / GST_SECOND) + displacement;
     seek (new_pos_sec * GST_SECOND);
@@ -652,7 +653,7 @@ struct Player : public KeyHandler
   {
     guint i;
     vector<Chapter>::const_iterator chapter_it;
-    gint64 cur_pos;
+    gint64 cur_pos = 0;
     gst_element_query_position (playbin, GST_FORMAT_TIME, &cur_pos);
 
     for (i = 0, chapter_it = chapters.begin(); chapter_it != chapters.end(); chapter_it++, i++)
