@@ -61,9 +61,9 @@ HTTPStream::HTTPStream (const string& host, int port, const string& path)
 string
 HTTPStream::get_content_type()
 {
-  // Ignore parameters, e.g. "audio/x-mpegurl; charset=UTF-8"
+  // Ignore upper/lower case and parameters, e.g. "audio/x-mpegurl; charset=UTF-8"
   string type = get_header_value ("Content-Type");
-  return type.substr (0, type.find (';'));
+  return lower_case (type.substr (0, type.find (';')));
 }
 
 string
