@@ -444,6 +444,7 @@ struct Player : public KeyHandler
   play_current()
   {
     resume_after_drag = false;
+    playback_rate = 1.0; // GStreamer starts each file at normal speed
     gtk_interface.reset_timeline();
     reset_tags (RESET_ALL_TAGS);
     chapters.clear();
