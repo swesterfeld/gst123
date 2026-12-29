@@ -515,7 +515,7 @@ struct Player : public KeyHandler
       resume_after_drag = false;
   }
 
-  void
+  bool
   seek (gint64 new_pos)
   {
 //    overwrite_time_display();
@@ -551,28 +551,31 @@ struct Player : public KeyHandler
         start_pos = 0;
         stop_pos = new_pos;
       }
-    gst_element_seek (playbin, playback_rate, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
-                      GST_SEEK_TYPE_SET, start_pos, GST_SEEK_TYPE_SET, stop_pos);
+    return gst_element_seek (playbin, playback_rate, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
+                             GST_SEEK_TYPE_SET, start_pos, GST_SEEK_TYPE_SET, stop_pos);
   }
 
-  void
+  bool
   relative_seek (double displacement)
   {
     gint64 cur_pos;
     if (!gst_element_query_position (playbin, GST_FORMAT_TIME, &cur_pos))
-      return; // position not known, i.e. playback has not started yet
+      return false; // position not known, i.e. playback has not started yet
 
     double new_pos_sec = cur_pos * (1.0 / GST_SECOND) + displacement;
-    seek (new_pos_sec * GST_SECOND);
+    return seek (new_pos_sec * GST_SECOND);
   }
 
   void
   set_playback_rate (double rate)
   {
-    playback_rate = rate;
-    Msg::update_status ("Playback Rate: %.2fx", playback_rate);
+    const double old_rate = playback_rate;
 
-    relative_seek (0);
+    playback_rate = rate;
+    if (!relative_seek (0))
+      playback_rate = old_rate; // not supported, e.g. reverse playback for some formats
+
+    Msg::update_status ("Playback Rate: %.2fx", playback_rate);
   }
 
   void
