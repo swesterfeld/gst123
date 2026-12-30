@@ -268,6 +268,7 @@ struct Player : public KeyHandler
   string
   make_n_char_string (string s, guint n)
   {
+    s = strip_control_chars (s);
     if (s.size() > n)
       s.resize (n);
     else
@@ -275,9 +276,6 @@ struct Player : public KeyHandler
 	while (s.size() < n)
 	  s += " ";
       }
-    for (string::iterator si = s.begin(); si != s.end(); si++)
-      if (*si == '\r' || *si == '\n' || *si == '\t')
-	*si = ' ';
     return s;
   }
   string
@@ -314,7 +312,8 @@ struct Player : public KeyHandler
         guint start_ms = (chapter_it->start_time % GST_SECOND) / 1000000;
         guint start_sec = chapter_it->start_time / GST_SECOND;
         guint start_min = start_sec / 60;
-        chapter_str += string_printf ("%01u:%02u:%02u.%02u %s\n", start_min / 60, start_min % 60, start_sec % 60, start_ms / 10, chapter_it->title.c_str());
+        chapter_str += string_printf ("%01u:%02u:%02u.%02u %s\n", start_min / 60, start_min % 60, start_sec % 60, start_ms / 10,
+                                      strip_control_chars (chapter_it->title).c_str());
       }
     return chapter_str;
   }
@@ -425,7 +424,7 @@ struct Player : public KeyHandler
         if (is_image_file (uri))
           {
             overwrite_time_display();
-            Msg::print ("\nSkipping image %s\n", uri.c_str());
+            Msg::print ("\nSkipping image %s\n", strip_control_chars (uri).c_str());
             remove_current_uri();
             continue;
           }
@@ -455,7 +454,7 @@ struct Player : public KeyHandler
     overwrite_time_display();
 
     const auto names = uri_display_names (uri);
-    Msg::print ("\nPlaying %s\n", names.display_name.c_str());
+    Msg::print ("\nPlaying %s\n", strip_control_chars (names.display_name).c_str());
     gtk_interface.set_title (names.title);
     // Update right away, so that a quick second click on "next" can't quit the player.
     gtk_interface.set_navigation (history_pos > 1, history_pos < history.size() || options.repeat);
@@ -809,7 +808,7 @@ my_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
 
       gst_message_parse_error (message, &err, &debug);
       player.overwrite_time_display();
-      g_print ("Error: %s\n", err ? err->message : "<NULL Error>");
+      g_print ("Error: %s\n", err ? strip_control_chars (err->message).c_str() : "<NULL Error>");
       g_error_free (err);
       g_free (debug);
 
@@ -1250,7 +1249,7 @@ main (gint   argc,
 
       if (!pls.is_valid())
         {
-          std::cerr << "Could not load playlist " << *pi << std::endl;
+          std::cerr << "Could not load playlist " << strip_control_chars (*pi) << std::endl;
           return -1;
         }
 
@@ -1276,7 +1275,7 @@ main (gint   argc,
       g_free (playlist_dirname);
 
       if (n_ignored)
-        std::cerr << "Ignored " << n_ignored << " local path(s) in playlist " << *pi << std::endl;
+        std::cerr << "Ignored " << n_ignored << " local path(s) in playlist " << strip_control_chars (*pi) << std::endl;
     }
   /* make sure we have a URI */
   if (player.uris.empty())

@@ -19,6 +19,7 @@
  */
 
 #include "playlist.h"
+#include "utils.h"
 #include <iostream>
 
 using std::cerr;
@@ -44,7 +45,7 @@ Playlist::Playlist (const string& uri_str)
 
   if (error)
     {
-      cerr << "Playlist Error: " << uri.strerror(error) << endl;
+      cerr << "Playlist Error: " << strip_control_chars (uri.strerror(error)) << endl;
       return;
     }
 
@@ -61,7 +62,7 @@ Playlist::Playlist (const string& uri_str)
       if (err == "")
         err = uri.read_strerror (error);
 
-      cerr << "Playlist Error: " << err << endl;
+      cerr << "Playlist Error: " << strip_control_chars (err) << endl;
     }
 }
 

@@ -50,4 +50,23 @@ string_printf (const char *format, ...)
   return str;
 }
 
+/* Replace control characters with spaces: filenames, tags and so on can contain
+ * escape sequences, which must not reach the terminal.
+ */
+string
+strip_control_chars (const string& text)
+{
+  g_autofree char *valid = g_utf8_make_valid (text.c_str(), -1);
+  string result;
+
+  for (const char *p = valid; *p; p = g_utf8_next_char (p))
+    {
+      if (g_unichar_iscntrl (g_utf8_get_char (p)))
+        result += ' ';
+      else
+        result.append (p, g_utf8_next_char (p));
+    }
+  return result;
+}
+
 }
