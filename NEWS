@@ -1,8 +1,29 @@
-Unreleased changes:
+Overview of changes in gst123-1.0.0:
 
 * Use GTK 4 for native Wayland and X11 video playback.
 * Video playback and visualizations now require the gtk4paintablesink
-  GStreamer plugin. Distributors should add it as a runtime dependency.
+   - Distributors should add gtk4paintablesink it as a runtime dependency.
+* Add mouse controls with timeline on top of the video.
+* Display status messages (volume, playback rate...) on top of the video.
+* Added keybinding 'p' for 'play previous file' (#20).
+* Use properly decoded media name as window title [Victor Ananjevsky] (#38).
+* Playlist improvements:
+  - Improve playlist type detection for http playlists.
+  - Support CRLF line endings.
+  - Support http URLs with non-standard ports.
+  - Ignore local files in playlists loaded over http.
+  - Report errors for binary files and unsupported protocols.
+* Filter control characters (terminal escape sequences) from filenames, tags,
+  chapter titles and error messages.
+* Fix chapter support for files with multiple editions or untitled chapters.
+* Keep keyboard working while --skip waits for a slow server.
+* Reset playback rate for each file, handle failure to change playback rate.
+* Fix high CPU usage if stdin is closed or /dev/null.
+* Minor bugfixes.
+
+Overview of changes in gst123-0.5.1:
+
+* Fix buffer overflow in playlist http parser [Deus Rex research team].
 
 Overview of changes in gst123-0.5.0:
 
