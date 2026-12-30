@@ -67,12 +67,15 @@ PLSParser::parse (vector<string>& list, IOStream *stream)
 
       if (curline.substr (0, 4) == "File")
 	{
-	  int pos = curline.find ("=");
-	  string ret = curline.substr (pos+1, string::npos);
-	  while (!ret.empty() && isspace (ret[0]))
-	    ret.erase (0, 1);
+	  size_t pos = curline.find ('=');
+	  if (pos == string::npos)
+	    continue;
 
-	  list.push_back (ret);
+	  pos++;
+	  while (pos < curline.size() && isspace ((unsigned char) curline[pos]))
+	    pos++;
+	  if (pos < curline.size())
+	    list.push_back (curline.substr (pos));
 	}
     }
   while ((ret = stream->readline()) >= 0);
