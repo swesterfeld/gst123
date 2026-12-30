@@ -1178,9 +1178,9 @@ Player::print_keyboard_help()
   printf ("   A/a                  -     increase/decrease opacity by 10%% (only for videos)\n");
   printf ("   s                    -     toggle subtitles  (only for videos)\n");
   printf ("   r                    -     reverse playback\n");
-  printf ("   [ ]                  -     playback rate 10%% faster/slower\n");
-  printf ("   { }                  -     playback rate 2x faster/slower\n");
-  printf ("   < >                  -     jump to next/previous chapter\n");
+  printf ("   [ ]                  -     playback rate 10%% slower/faster\n");
+  printf ("   { }                  -     playback rate 2x slower/faster\n");
+  printf ("   < >                  -     jump to previous/next chapter\n");
   printf ("   Backspace            -     playback rate 1x\n");
   printf ("   p                    -     play previous file\n");
   printf ("   n                    -     play next file\n");
