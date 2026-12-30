@@ -34,6 +34,7 @@ class GtkInterface
   GtkWindow   *window = nullptr;
   KeyHandler  *key_handler = nullptr;
   GtkRevealer *controls = nullptr;
+  GtkWidget   *status_label = nullptr;
   GtkWidget   *play_button, *back_button, *forward_button, *mute_button, *fullscreen_button;
   GtkWidget   *previous_button, *next_button;
   GtkWidget   *timeline, *time_label;

@@ -121,11 +121,14 @@ GtkInterface::init (GstElement *playbin, KeyHandler *handler)
   GtkCssProvider *provider = gtk_css_provider_new();
   const char *css = R"CSS(
     picture.gst123-video { background-color: black; }
-    .gst123-controls {
+    .gst123-controls, .gst123-status {
       margin: 12px; padding: 6px 8px; border-radius: 24px;
       background: rgba(15, 18, 24, 0.82); color: white;
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+    .gst123-status {
+      padding: 6px 14px; font-size: 15px; font-weight: bold; font-feature-settings: "tnum";
     }
     .gst123-controls button {
       min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%;
@@ -183,6 +186,16 @@ set_button_icon (GtkWidget *button, const char *icon, const char *label)
 void
 GtkInterface::create_controls (GtkOverlay *overlay)
 {
+  // Keep status feedback visible even when the mouse controls are hidden.
+  status_label = gtk_label_new ("");
+  gtk_widget_add_css_class (status_label, "gst123-status");
+  gtk_widget_set_halign (status_label, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign (status_label, GTK_ALIGN_START);
+  gtk_label_set_ellipsize (GTK_LABEL (status_label), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_can_target (status_label, FALSE);
+  gtk_widget_set_visible (status_label, FALSE);
+  gtk_overlay_add_overlay (overlay, status_label);
+
   controls = GTK_REVEALER (gtk_revealer_new());
   gtk_revealer_set_transition_type (controls, GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);
   gtk_revealer_set_transition_duration (controls, 600);
@@ -250,6 +263,13 @@ GtkInterface::update_controls (gint64 pos, gint64 length, bool paused, bool mute
 {
   if (!video_active)
     return;
+
+  const string message = Msg::status();
+  if (message != gtk_label_get_text (GTK_LABEL (status_label)))
+    {
+      gtk_label_set_text (GTK_LABEL (status_label), message.c_str());
+      gtk_widget_set_visible (status_label, !message.empty());
+    }
 
   // Position and duration queries can fail while a seek flushes the pipeline.
   // Hiding the scale even for one frame cancels GTK's active drag.
