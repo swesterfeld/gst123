@@ -66,7 +66,13 @@ URI::URI (const string &input)
       return;
     }
 
-  protocol = input.substr (0, start);
+  g_autofree char *scheme = g_ascii_strdown (input.c_str(), start);
+  protocol = scheme;
+  if (protocol != "http" && protocol != "file")
+    {
+      status = URI_ERROR_UNSUPPORTED_PROTOCOL;
+      return;
+    }
   start += 3;
 
   if ((walk = input.find ("/", start)) == string::npos && !empty_path_allowed())
@@ -185,6 +191,8 @@ URI::strerror (int error)
       return "URI: Invalid HTTP response";
     case URI_ERROR_INVALID_PATH:
       return "URI: Invalid URI path";
+    case URI_ERROR_UNSUPPORTED_PROTOCOL:
+      return "Unsupported playlist protocol: " + protocol;
     default:
       return "URI: Unknown Error";
     }
